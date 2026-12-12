@@ -1,0 +1,3 @@
+* text=auto eol=lf
+# These are byte fixtures. Their original line endings are part of the tests.
+tests/fixtures/** -text

@@ -1,0 +1,72 @@
+[general]
+indent_size = 4
+use_tabs = false
+max_line_length = 120
+line_endings = lf
+final_newline = true
+
+[braces]
+functions = break
+types = break
+namespaces = attach
+control_blocks = attach
+lambdas = attach
+initializers = attach
+else = attach
+catch = attach
+compact_empty_functions = false
+compact_single_statement_functions = false
+compact_empty_lambdas = false
+compact_single_statement_lambdas = false
+
+[indentation]
+namespaces = false
+access_modifiers = false
+switch_cases = false
+case_contents = true
+continuation = 4
+
+[spacing]
+around_binary_operators = true
+after_comma = true
+before_control_parentheses = true
+before_function_parentheses = false
+inside_parentheses = false
+
+[declarations]
+pointer_alignment = type
+reference_alignment = type
+
+[blank_lines]
+between_functions = 1
+between_types = 1
+max_consecutive = 1
+
+[wrapping]
+template_parameters = legacy
+template_arguments = legacy
+function_parameters = legacy
+call_arguments = legacy
+constructor_initializers = legacy
+base_classes = legacy
+closing_delimiters = own_line
+boolean_operators = legacy
+ternary_operators = legacy
+call_chains = legacy
+braced_initializers = legacy
+enum_members_one_per_line = false
+function_parameters_max_inline = 0
+call_arguments_max_inline = 0
+
+[alignment]
+assignments = false
+declarations = false
+trailing_comments = false
+
+[preprocessor]
+indent = preserve
+indent_size = 2
+
+[comments]
+reflow = false
+join_paragraphs = false

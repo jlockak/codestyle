@@ -1,0 +1,37 @@
+[general]
+indent_size = 4
+use_tabs = false
+max_line_length = 120
+line_endings = lf
+final_newline = true
+
+[braces]
+functions = break
+types = break
+namespaces = break
+control_blocks = break
+lambdas = attach
+initializers = attach
+
+[indentation]
+namespaces = false
+access_modifiers = false
+switch_cases = true
+case_contents = true
+continuation = 4
+
+[spacing]
+around_binary_operators = true
+after_comma = true
+before_control_parentheses = true
+before_function_parentheses = false
+inside_parentheses = false
+
+[declarations]
+pointer_alignment = type
+reference_alignment = type
+
+[blank_lines]
+between_functions = 1
+between_types = 1
+max_consecutive = 1
