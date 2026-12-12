@@ -29,13 +29,16 @@ cstyle --list-styles
 cstyle --style kr --generate-config
 cstyle --stdin --language cpp
 cstyle one-file.cpp
+cstyle --lines 10:25 --in-place one-file.cpp
 cstyle --diff --recursive src
 cstyle --check --strict --config .cstyle --recursive src include
 cstyle --in-place --recursive src
 ```
 
 A single file or stdin defaults to printing formatted bytes to stdout.
-Select a mode explicitly for multiple inputs. Directory discovery covers
+Use repeatable `--lines START[:END]` or `--offset N [--length M]` on a single
+file or stdin to format only the overlapping lines while leaving bytes outside
+the range untouched. Select a mode explicitly for multiple inputs. Directory discovery covers
 common C/C++ source and header extensions, with `.h` treated as C++ by default.
 Supply `--language c` for C headers or an explicit language for a file with
 an unrecognized extension. Recursive discovery skips symbolic links.

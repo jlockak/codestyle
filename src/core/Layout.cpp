@@ -53,6 +53,7 @@ struct Part
     unsigned indent = 0;
     unsigned pp_depth = 0;
     bool frozen = false;
+    bool in_range = true;
     bool angle = false;
     bool template_head = false;
     bool label = false;
@@ -62,6 +63,7 @@ struct Part
     bool cast = false;
     bool linkage_token = false;
     bool ternary_operator = false;
+    bool inheritance_colon = false;
     bool compact_brace = false;
     std::size_t linkage_mate = missing;
     Definition definition_start = Definition::none;
@@ -682,6 +684,34 @@ struct Layout
         }
         mark_abstract_parameters();
         mark_ternaries();
+        if (language == Language::cpp)
+        {
+            for (std::size_t i = 0; i < parts.size(); ++i)
+            {
+                if (text(i) != "{" || parts[i].scope != Scope::type)
+                    continue;
+                for (auto j = previous_code(i); j != missing && parts[j].parent
+                    == parts[i].parent; j = previous_code(j))
+                {
+                    const auto current = text(j);
+                    if (one_of(current, {";", "{"}) || parts[j].template_head)
+                        break;
+                    if (current == ":" && !parts[j].label)
+                    {
+                        parts[j].inheritance_colon = true;
+                        break;
+                    }
+                    if (one_of(current, {")", "]", "}"}) && parts[j].match != missing)
+                        j = parts[j].match;
+                    else if (parts[j].angle && one_of(current, {">", ">>"}))
+                    {
+                        const auto open = angle_opener(j);
+                        if (open != missing)
+                            j = open;
+                    }
+                }
+            }
+        }
         classify_lists();
         mark_compact_bodies();
         const auto incomplete = incomplete_expression();
@@ -1070,23 +1100,27 @@ struct Layout
         if (b == "::" && (left.role == Role::binary || one_of(a, {"return", "co_return", "throw", "new", "delete"})))
             return true;
         if (right.angle && b == "<")
-            return a == "template";
+            return a == "template" ? settings.space_after_template_keyword : settings.space_before_template_brackets;
         if (left.angle && a == "<")
-            return false;
+            return settings.space_inside_angles && !(right.angle && b == ">");
         if (right.angle)
-            return false;
+            return settings.space_inside_angles && !(left.angle && one_of(a, {"<", ">", ">>"}));
         if (a == "operator" && right.token.kind == Kind::punctuation)
             return false;
         if (a == "}" && left.scope == Scope::initializer && b == "{")
             return true;
+        if (a == "{" && left.scope == Scope::initializer)
+            return settings.space_inside_braced_initializers && b != "}";
         if (b == "{" && right.scope == Scope::initializer)
             return one_of(a, {"=", "return", "co_return", ","});
-        if (a == "{" && left.scope == Scope::initializer)
-            return false;
         if (b == "(" && left.angle && a != "<")
             return settings.space_before_function;
         if (b == "}" && right.scope == Scope::initializer)
-            return false;
+            return settings.space_inside_braced_initializers && a != "{";
+        if (b == "]" && a != "[" && a != "]" && text(index + 1) != "]")
+            return settings.space_inside_brackets;
+        if (a == "[" && b != "]" && b != "[" && index >= 2 && text(index - 2) != "[")
+            return settings.space_inside_brackets;
         if (one_of(b, {",", ";", "]", ".", "->", "::", ".*", "->*"}) || one_of(a, {"[", ".", "->", "::", ".*", "->*"}))
             return false;
         if (a == "(" || b == ")")
@@ -1096,12 +1130,18 @@ struct Layout
         if (left.role == Role::declarator && right.role == Role::declarator)
             return false;
         if (right.role == Role::declarator)
-            return !(b == "*" ? settings.pointer_at_type : settings.reference_at_type);
+            return (b == "*" ? settings.pointer_alignment : settings.reference_alignment) != PointerAlign::type;
         if (left.role == Role::declarator)
-            return a == "*" ? settings.pointer_at_type : settings.reference_at_type;
+            return (a == "*" ? settings.pointer_alignment : settings.reference_alignment) != PointerAlign::name;
+        if (b == ":" && right.inheritance_colon)
+            return settings.space_before_inheritance_colon;
         if (left.role == Role::binary || right.role == Role::binary)
             return settings.space_binary;
-        if (left.cast || left.role == Role::prefix || right.role == Role::postfix)
+        if (left.cast)
+            return settings.space_after_cast;
+        if (left.role == Role::prefix)
+            return settings.space_after_unary_operators && !one_of(a, {"++", "--"});
+        if (right.role == Role::postfix)
             return false;
         if (b == "(")
         {
@@ -1183,7 +1223,7 @@ struct Layout
 
     std::string format_directive(const Part& part) const
     {
-        if (part.frozen || settings.preprocessor_indent != PreprocessorIndent::after_hash
+        if (part.frozen || !part.in_range || settings.preprocessor_indent != PreprocessorIndent::after_hash
             || !part.text.starts_with('#'))
             return std::string(part.text);
         std::size_t pos = 1;
@@ -1242,11 +1282,36 @@ struct Layout
     {
         const auto& left = parts[i - 1];
         const auto& right = parts[i];
-        if (right.frozen || left.frozen)
+        if (right.frozen || left.frozen || (!left.in_range && !right.in_range))
+            return true;
+        if (!left.in_range && right.in_range && right.token.kind == Kind::directive && settings.preprocessor_indent
+            == PreprocessorIndent::preserve)
+            return true;
+        if (left.in_range != right.in_range && !has_line(gap(i)) && left.token.kind != Kind::bom)
             return true;
         if (settings.preprocessor_indent == PreprocessorIndent::preserve)
             return right.token.kind == Kind::directive || left.token.kind == Kind::directive;
         return false;
+    }
+
+    static std::string_view range_enter_prefix(std::string_view bytes)
+    {
+        const auto pos = bytes.find_last_of("\r\n");
+        return pos == bytes.npos ? bytes : bytes.substr(0, pos + 1);
+    }
+
+    static std::string_view range_exit_suffix(std::string_view bytes)
+    {
+        const auto pos = bytes.find_first_of("\r\n");
+        return pos == bytes.npos ? bytes : bytes.substr(pos);
+    }
+
+    bool all_in_range(std::size_t first, std::size_t last) const
+    {
+        for (auto k = first; k <= last; ++k)
+            if (!parts[k].in_range)
+                return false;
+        return true;
     }
     struct Boundary
     {
@@ -1290,7 +1355,7 @@ struct Layout
             return {
                 0,
                 false,
-                right.frozen || (right.token.kind == Kind::directive && settings.preprocessor_indent
+                !right.in_range || right.frozen || (right.token.kind == Kind::directive && settings.preprocessor_indent
                     == PreprocessorIndent::preserve)
             };
         if (preserve_gap(i))
@@ -1298,6 +1363,8 @@ struct Layout
         const auto& left = parts[i - 1];
         if (left.token.kind == Kind::bom)
             return {};
+        if (left.in_range != right.in_range)
+            return {has_line(gap(i)) ? 1u : 0u, false, false, false};
         if (settings.preprocessor_indent != PreprocessorIndent::preserve && (right.token.kind == Kind::directive
             || left.token.kind == Kind::directive))
         {
@@ -1903,6 +1970,23 @@ struct Layout
                     wrapped_boundary = true;
                 }
             }
+            const auto& group = classified_lists[i];
+            const auto saved_line_indent = line_indent;
+            bool colon_before = false;
+            const bool cross_boundary = i > 0 && parts[i - 1].in_range != right.in_range;
+            if (!target.preserve && !cross_boundary && group && group->kind == ListKind::constructor_initializers
+                && settings.constructor_initializer_colon == ColonPlacement::before && all_in_range(i, group->close) && should_wrap(
+                    *group,
+                    flat,
+                    i,
+                    column
+                ))
+            {
+                target.lines = 1;
+                target.space = false;
+                width = line_indent + settings.continuation;
+                colon_before = true;
+            }
             if (target.preserve)
             {
                 const auto original = gap(i);
@@ -1910,6 +1994,24 @@ struct Layout
                 update_column(original);
                 if (has_line(original) || i == 0)
                     line_indent = column;
+            }
+            else if (cross_boundary)
+            {
+                const auto original = gap(i);
+                if (right.in_range)
+                {
+                    const auto prefix = range_enter_prefix(original);
+                    output += prefix;
+                    indent(output, width);
+                    column = line_indent = width;
+                }
+                else
+                {
+                    const auto suffix = range_exit_suffix(original);
+                    output += suffix;
+                    update_column(suffix);
+                    line_indent = column;
+                }
             }
             else if (!target.lines && right.token.kind == Kind::directive && (i == 0 || (i == 1 && parts[0].token.kind
                 == Kind::bom)))
@@ -1953,16 +2055,17 @@ struct Layout
                     ++column;
                 }
             }
-            const auto& group = classified_lists[i];
-            if (!target.preserve && group)
+            if (!target.preserve && group && all_in_range(i, group->close))
             {
-                if (should_wrap(*group, flat, i, column))
+                if (colon_before)
+                    lists.push_back({i, group->close, saved_line_indent, 1});
+                else if (should_wrap(*group, flat, i, column))
                     lists.push_back({i, group->close, line_indent});
             }
             else if (!target.preserve && list(i))
             {
                 const auto close = right.match;
-                if (close != missing && flat.line_end[i] > close)
+                if (close != missing && all_in_range(i, close) && flat.line_end[i] > close)
                 {
                     auto last = close;
                     if (flat.line_end[i] > close + 1 && one_of(text(close + 1), {";", "{"}))
@@ -1984,8 +2087,8 @@ struct Layout
                     update_column(right.text);
             }
         }
-        if (!parts.empty() && (parts.back().frozen || parts.back().token.kind == Kind::directive
-            || parts.back().token.kind == Kind::line_comment))
+        if (!parts.empty() && (!parts.back().in_range || parts.back().frozen || parts.back().token.kind
+            == Kind::directive || parts.back().token.kind == Kind::line_comment))
             output += gap(parts.size());
         else if (settings.final_newline)
             output += eol;
@@ -2050,7 +2153,8 @@ struct Layout
                 continue;
             if (parts[i].role != Role::declarator)
                 return missing;
-            const auto type_aligned = text(i) == "*" ? settings.pointer_at_type : settings.reference_at_type;
+            const auto type_aligned = (text(i) == "*" ? settings.pointer_alignment : settings.reference_alignment)
+                == PointerAlign::type;
             if (!type_aligned)
                 target = std::min(target, i);
         }
@@ -2103,8 +2207,8 @@ struct Layout
         {
             const auto first = line_at(starts, tokens[i].begin);
             const auto last = line_at(starts, tokens[i].end - 1);
-            const bool opaque = first != last || parts[i].frozen || parts[i].token.kind == Kind::directive
-                || parts[i].token.kind == Kind::bom;
+            const bool opaque = first != last || parts[i].frozen || !parts[i].in_range || parts[i].token.kind
+                == Kind::directive || parts[i].token.kind == Kind::bom;
             for (auto row = first; row <= last; ++row)
             {
                 if (lines[row].first == missing)
@@ -2480,10 +2584,10 @@ struct Layout
         }
         struct BlockLine
         {
+            std::string_view raw_body;
             std::string_view body;
             bool prose;
             bool overflow;
-            std::size_t raw_cols;
         };
         std::vector<std::string_view> raw_lines;
         std::size_t pos = 0;
@@ -2517,7 +2621,7 @@ struct Layout
             const auto body = trim_horiz(stripped);
             const bool prose = !indented_code && !is_protected_comment_line(body);
             const auto cols = columns(raw_line);
-            lines.push_back({body, prose, cols > settings.max_line_length, cols});
+            lines.push_back({stripped, body, prose, cols > settings.max_line_length});
         }
         const std::string cont_prefix = std::string(indent_bytes) + " * ";
         const auto cont_cols = indent_cols + 3;
@@ -2535,7 +2639,7 @@ struct Layout
                 else
                 {
                     rebuilt.append(" * ");
-                    rebuilt.append(lines[i].body);
+                    rebuilt.append(lines[i].raw_body);
                 }
                 rebuilt.append(eol);
                 ++i;
@@ -2623,6 +2727,7 @@ struct Layout
         };
         std::vector<Edit> edits;
         bool in_frozen = false;
+        const auto indexed = tokens.size() == parts.size();
         for (std::size_t i = 0; i < tokens.size();)
         {
             const auto raw = tokens[i].spelling(bytes);
@@ -2632,7 +2737,7 @@ struct Layout
                 ++i;
                 continue;
             }
-            if (in_frozen || !standalone(i))
+            if (in_frozen || (indexed && !parts[i].in_range) || !standalone(i))
             {
                 ++i;
                 continue;
@@ -2653,7 +2758,8 @@ struct Layout
                 const auto delim = line_comment_delim(raw);
                 auto j = i + 1;
                 auto prev_row = row0;
-                while (j < tokens.size() && tokens[j].kind == Kind::line_comment && standalone(j))
+                while (j < tokens.size() && tokens[j].kind == Kind::line_comment && (!indexed || parts[j].in_range)
+                    && standalone(j))
                 {
                     const auto next_raw = tokens[j].spelling(bytes);
                     if (is_cstyle_marker_text(next_raw))
@@ -2681,8 +2787,8 @@ struct Layout
 
     bool directive_matches(std::size_t part_idx, std::string_view out_text) const
     {
-        if (parts[part_idx].token.kind != Kind::directive || parts[part_idx].frozen || settings.preprocessor_indent
-            != PreprocessorIndent::after_hash)
+        if (parts[part_idx].token.kind != Kind::directive || parts[part_idx].frozen || !parts[part_idx].in_range
+            || settings.preprocessor_indent != PreprocessorIndent::after_hash)
             return out_text == text(part_idx);
         return normalize_directive(out_text) == normalize_directive(text(part_idx));
     }
@@ -2691,11 +2797,29 @@ struct Layout
     {
         if (preserve_gap(part_idx))
             return new_gap == gap(part_idx);
-        if (parts[part_idx - 1].token.kind == Kind::line_comment && comment_ending(new_gap)
-            != comment_ending(gap(part_idx)))
+        const auto& left = parts[part_idx - 1];
+        const auto& right = parts[part_idx];
+        if (left.in_range != right.in_range)
+        {
+            const auto orig = gap(part_idx);
+            if (!has_line(orig))
+                return left.token.kind == Kind::bom || new_gap == orig;
+            if (right.in_range)
+            {
+                const auto prefix = range_enter_prefix(orig);
+                if (!new_gap.starts_with(prefix))
+                    return false;
+                for (const char c : new_gap.substr(prefix.size()))
+                    if (!is_horiz(c))
+                        return false;
+                return true;
+            }
+            return new_gap == range_exit_suffix(orig);
+        }
+        if (left.token.kind == Kind::line_comment && comment_ending(new_gap) != comment_ending(gap(part_idx)))
             return false;
-        if (settings.preprocessor_indent != PreprocessorIndent::preserve && (parts[part_idx].token.kind
-            == Kind::directive || parts[part_idx - 1].token.kind == Kind::directive))
+        if (settings.preprocessor_indent != PreprocessorIndent::preserve && (right.token.kind == Kind::directive
+            || left.token.kind == Kind::directive))
         {
             for (const char c : new_gap)
                 if (!is_space_or_eol(c))
@@ -2794,10 +2918,63 @@ struct Layout
             prev_anchor_j = j++;
         }
     }
+
+    bool apply_ranges(
+        const std::vector<LineRange>& line_ranges,
+        const std::vector<ByteRange>& byte_ranges,
+        std::string& message
+    )
+    {
+        if (line_ranges.empty() && byte_ranges.empty())
+            return true;
+        const auto starts = line_starts(source);
+        std::vector<LineRange> active;
+        for (const auto& range : line_ranges)
+        {
+            if (range.start == 0 || range.end < range.start)
+            {
+                message = "invalid line range";
+                return false;
+            }
+            active.push_back(range);
+        }
+        for (const auto& range : byte_ranges)
+        {
+            if (range.offset > source.size() || range.length > source.size() - range.offset)
+            {
+                message = "invalid byte range";
+                return false;
+            }
+            const auto begin_line = range.offset == source.size() ? starts.size() : line_at(starts, range.offset) + 1;
+            const auto end_off = range.length == 0 ? range.offset : range.offset + range.length - 1;
+            const auto end_line = end_off == source.size() ? starts.size() : line_at(starts, end_off) + 1;
+            active.push_back({begin_line, std::max(begin_line, end_line)});
+        }
+        for (auto& part : parts)
+        {
+            if (part.frozen)
+            {
+                part.in_range = false;
+                continue;
+            }
+            const auto first = line_at(starts, part.token.begin) + 1;
+            const auto last = part.token.end > part.token.begin ? line_at(starts, part.token.end - 1) + 1 : first;
+            part.in_range = std::ranges::any_of(active, [&](const LineRange& r) {
+                return first <= r.end && last >= r.start;
+            });
+        }
+        return true;
+    }
     std::size_t error = 0;
 };
 }
-Result format(std::string_view source, Language language, const Settings& settings)
+Result format(
+    std::string_view source,
+    Language language,
+    const Settings& settings,
+    const std::vector<LineRange>& line_ranges,
+    const std::vector<ByteRange>& byte_ranges
+)
 {
     Layout layout{source, language, settings};
     if (settings.indent_size == 0 || settings.indent_size > 16 || settings.max_line_length == 0
@@ -2823,6 +3000,9 @@ Result format(std::string_view source, Language language, const Settings& settin
     const auto problem = layout.annotate();
     if (!problem.empty())
         return layout.fail(layout.error, std::string(problem));
+    std::string range_error;
+    if (!layout.apply_ranges(line_ranges, byte_ranges, range_error))
+        return layout.fail(0, std::move(range_error));
     auto output = layout.render();
     layout.align_output(output);
     layout.reflow_comment_output(output);
@@ -2831,5 +3011,10 @@ Result format(std::string_view source, Language language, const Settings& settin
     if (!layout.validates(output))
         return layout.fail(0, "formatted token validation failed");
     return {std::move(output), {}};
+}
+
+Result format(std::string_view source, Language language, const Settings& settings)
+{
+    return format(source, language, settings, {}, {});
 }
 }

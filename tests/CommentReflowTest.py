@@ -77,8 +77,8 @@ expected_block = (
     b' * columns.\n'
     b' */\n'
     b'/**\n'
-    b' * First line of doc. Second line of\n'
-    b' * doc that is much longer than forty\n'
+    b' * First line of doc. Second line of doc\n'
+    b' * that is much longer than forty\n'
     b' * columns.\n'
     b' *\n'
     b' *   indented_code_inside_comment();\n'
@@ -119,7 +119,7 @@ out_complex = run_cstyle(complex_src, cfg_complex)
 assert b'// This frozen comment is way longer than thirty columns and must stay unchanged.\r\n' in out_complex
 assert b'\t// https://example.com/a/very/long/unbreakable/url\r\n' in out_complex
 assert b'\t// NOLINTNEXTLINE(some-very-long-check-name-that-must-not-wrap)\r\n' in out_complex
-assert b'\t// This prose comment inside indented\r\n\t// block exceeds forty columns and\r\n\t// should wrap.\r\n' in out_complex
+assert b'\t// This prose comment inside\r\n\t// indented block exceeds forty\r\n\t// columns and should wrap.\r\n' in out_complex
 assert b'\t// After trailing cstyle:off text\r\n\t// this prose comment still wraps\r\n\t// cleanly.\r\n' in out_complex
 assert run_cstyle(out_complex, cfg_complex) == out_complex
 

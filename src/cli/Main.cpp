@@ -2,6 +2,7 @@
 #include "Files.h"
 
 #include <algorithm>
+#include <charconv>
 #include <iostream>
 #include <map>
 #include <optional>
@@ -28,6 +29,8 @@ struct Options
     std::optional<fs::path> config;
     std::optional<Language> language;
     std::optional<cstyle::Settings> style;
+    std::vector<cstyle::LineRange> line_ranges;
+    std::vector<cstyle::ByteRange> byte_ranges;
     Mode mode = Mode::print;
     bool stdin_input = false;
     bool strict = false;
@@ -37,14 +40,49 @@ struct Options
     bool list_styles = false;
 };
 constexpr std::string_view usage = R"(Usage: cstyle [--check|--diff|--in-place] [--strict] [--config PATH|--style NAME]
-              [--language c|cpp] [--recursive] FILE...
+              [--language c|cpp] [--recursive] [--lines START[:END]]...
+              [--offset N [--length M]] FILE...
        cstyle --stdin [--language c|cpp] [--config PATH|--style NAME] [--strict] [--check|--diff]
+              [--lines START[:END]]... [--offset N [--length M]]
        cstyle [--style NAME|--config PATH] --generate-config
        cstyle --list-styles | --version | --help
 )";
+std::size_t parse_size(std::string_view value, std::string_view flag)
+{
+    if (value.empty())
+        throw std::runtime_error("invalid value for " + std::string(flag));
+    std::size_t number = 0;
+    const auto end = value.data() + value.size();
+    const auto parsed = std::from_chars(value.data(), end, number);
+    if (parsed.ec != std::errc{} || parsed.ptr != end)
+        throw std::runtime_error("invalid value for " + std::string(flag));
+    return number;
+}
+
+cstyle::LineRange parse_line_range(std::string_view value)
+{
+    const auto colon = value.find(':');
+    if (colon == value.npos)
+    {
+        const auto line = parse_size(value, "--lines");
+        if (line == 0)
+            throw std::runtime_error("--lines requires 1-based line numbers");
+        return {line, line};
+    }
+    if (value.find(':', colon + 1) != value.npos)
+        throw std::runtime_error("invalid value for --lines");
+    const auto start = parse_size(value.substr(0, colon), "--lines");
+    const auto end = parse_size(value.substr(colon + 1), "--lines");
+    if (start == 0 || end < start)
+        throw std::runtime_error("invalid line range");
+    return {start, end};
+}
+
 Options arguments(int count, char** args)
 {
     Options result;
+    std::optional<std::size_t> offset;
+    std::optional<std::size_t> length;
     const auto set_mode = [&](Mode mode) {
         if (result.mode != Mode::print)
             throw std::runtime_error("conflicting modes");
@@ -62,7 +100,7 @@ Options arguments(int count, char** args)
         }
         if (flags && option.size() > 1 && option.starts_with('-'))
         {
-            if (!seen.insert(option).second)
+            if (option != "--lines" && !seen.insert(option).second)
                 throw std::runtime_error("duplicate option");
             if (option == "--check")
                 set_mode(Mode::check);
@@ -84,7 +122,8 @@ Options arguments(int count, char** args)
                 result.version = true;
             else if (option == "--list-styles")
                 result.list_styles = true;
-            else if (option == "--config" || option == "--language" || option == "--style")
+            else if (option == "--config" || option == "--language" || option == "--style" || option == "--lines"
+                || option == "--offset" || option == "--length")
             {
                 if (++i == count || std::string_view(args[i]).starts_with("--"))
                     throw std::runtime_error("missing option value");
@@ -97,6 +136,12 @@ Options arguments(int count, char** args)
                     if (!result.style)
                         throw std::runtime_error("unknown style " + std::string(value));
                 }
+                else if (option == "--lines")
+                    result.line_ranges.push_back(parse_line_range(value));
+                else if (option == "--offset")
+                    offset = parse_size(value, "--offset");
+                else if (option == "--length")
+                    length = parse_size(value, "--length");
                 else if (value == "c")
                     result.language = Language::c;
                 else if (value == "cpp")
@@ -112,12 +157,18 @@ Options arguments(int count, char** args)
         else
             result.paths.emplace_back(args[i]);
     }
+    if (length && !offset)
+        throw std::runtime_error("--length requires --offset");
+    if (offset)
+        result.byte_ranges.push_back({*offset, length.value_or(0)});
+    const bool has_ranges = !result.line_ranges.empty() || !result.byte_ranges.empty();
     if (result.style && (result.config || result.strict))
         throw std::runtime_error("--style conflicts with --config and --strict");
     if (result.mode == Mode::generate)
     {
         const auto source = result.style || result.config;
-        if (seen.size() != (source ? 2 : 1) || !result.paths.empty() || result.stdin_input || count != (source ? 4 : 2))
+        if (seen.size() != (source ? 2 : 1) || !result.paths.empty() || result.stdin_input || has_ranges || count
+            != (source ? 4 : 2))
             throw std::runtime_error("--generate-config accepts only --style or --config");
     }
     else if (result.help || result.version || result.list_styles)
@@ -132,6 +183,8 @@ Options arguments(int count, char** args)
     }
     else if (result.paths.empty() || (result.mode == Mode::print && (result.paths.size() != 1 || result.recursive)))
         throw std::runtime_error("multiple files and recursion require an explicit mode");
+    if (has_ranges && (result.recursive || result.paths.size() > 1))
+        throw std::runtime_error("range formatting requires a single file or stdin");
     return result;
 }
 
@@ -287,8 +340,9 @@ bool apply_config(const Options& options, std::vector<Input>& inputs)
     }
 }
 
-int process(const Input& input, Mode mode)
+int process(const Input& input, const Options& options)
 {
+    const auto mode = options.mode;
     const auto stdin_input = input.path.empty();
     const auto label = stdin_input ? "<stdin>" : input.path.generic_string();
     try
@@ -297,7 +351,13 @@ int process(const Input& input, Mode mode)
             throw std::runtime_error("input is no longer a regular file");
         const auto timestamp = mode == Mode::write ? fs::last_write_time(input.path) : fs::file_time_type{};
         const auto original = stdin_input ? cstyle::cli::read(std::cin) : cstyle::cli::read(input.path);
-        const auto result = cstyle::format(original, input.language, input.settings);
+        const auto result = cstyle::format(
+            original,
+            input.language,
+            input.settings,
+            options.line_ranges,
+            options.byte_ranges
+        );
         for (const auto& entry : result.diagnostics)
             std::cerr << label << ':' << entry.line << ':' << entry.column << ": " << entry.message << '\n';
         if (mode == Mode::print)
@@ -380,6 +440,6 @@ int main(int argc, char** argv)
         return 2;
     int status = discovery_failed ? 3 : 0;
     for (const auto& input : inputs)
-        status = std::max(status, process(input, options.mode));
+        status = std::max(status, process(input, options));
     return status;
 }

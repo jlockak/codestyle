@@ -30,6 +30,16 @@ enum class PreprocessorIndent
     preserve, none, after_hash, before_hash, code
 };
 
+enum class PointerAlign
+{
+    type, name, middle
+};
+
+enum class ColonPlacement
+{
+    after, before
+};
+
 struct Settings
 {
     unsigned indent_size = 4;
@@ -56,13 +66,22 @@ struct Settings
     bool space_before_control = true;
     bool space_before_function = false;
     bool space_inside_parentheses = false;
-    bool pointer_at_type = true;
-    bool reference_at_type = true;
+    bool space_inside_brackets = false;
+    bool space_inside_angles = false;
+    bool space_inside_braced_initializers = false;
+    bool space_after_cast = false;
+    bool space_after_unary_operators = false;
+    bool space_after_template_keyword = true;
+    bool space_before_template_brackets = false;
+    bool space_before_inheritance_colon = true;
+    PointerAlign pointer_alignment = PointerAlign::type;
+    PointerAlign reference_alignment = PointerAlign::type;
     Wrap template_parameters = Wrap::legacy;
     Wrap template_arguments = Wrap::legacy;
     Wrap function_parameters = Wrap::legacy;
     Wrap call_arguments = Wrap::legacy;
     Wrap constructor_initializers = Wrap::legacy;
+    ColonPlacement constructor_initializer_colon = ColonPlacement::after;
     Wrap base_classes = Wrap::legacy;
     Wrap braced_initializers = Wrap::legacy;
     bool enum_members_one_per_line = false;
@@ -96,6 +115,25 @@ struct Result
         return diagnostics.empty();
     }
 };
+
+struct LineRange
+{
+    std::size_t start = 0;
+    std::size_t end = 0;
+};
+
+struct ByteRange
+{
+    std::size_t offset = 0;
+    std::size_t length = 0;
+};
 Result format(std::string_view source, Language language, const Settings& settings = {});
+Result format(
+    std::string_view source,
+    Language language,
+    const Settings& settings,
+    const std::vector<LineRange>& line_ranges,
+    const std::vector<ByteRange>& byte_ranges = {}
+);
 Result round_trip(std::string_view source, Language language);
 }

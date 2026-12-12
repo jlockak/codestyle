@@ -45,6 +45,18 @@ if(BUILD_TESTING)
     add_test(NAME comment_reflow
         COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tests/CommentReflowTest.py"
                 $<TARGET_FILE:cstyle>)
+    add_test(NAME options
+        COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tests/OptionsTest.py"
+                $<TARGET_FILE:cstyle>)
+    add_test(NAME range
+        COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tests/RangeTest.py"
+                $<TARGET_FILE:cstyle>)
+    find_program(NODE_EXECUTABLE node)
+    if(NODE_EXECUTABLE)
+        add_test(NAME vscode_extension
+            COMMAND "${NODE_EXECUTABLE}" --test "${CMAKE_CURRENT_SOURCE_DIR}/editors/vscode/test/formatter.test.js")
+        set_tests_properties(vscode_extension PROPERTIES ENVIRONMENT "CSTYLE_CLI=$<TARGET_FILE:cstyle>")
+    endif()
     add_executable(lexer_test tests/LexerTest.cpp)
     target_link_libraries(lexer_test PRIVATE cstyle_core)
     add_test(NAME lexer COMMAND lexer_test)

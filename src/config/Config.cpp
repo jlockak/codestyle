@@ -9,7 +9,8 @@ namespace cstyle::config
 {
 namespace
 {
-using Field = std::variant<unsigned Settings::*, bool Settings::*, Wrap Settings::*, PreprocessorIndent Settings::*>;
+using Field = std::variant<unsigned Settings::
+    *, bool Settings::*, Wrap Settings::*, PreprocessorIndent Settings::*, PointerAlign Settings::*, ColonPlacement Settings::*>;
 struct Entry
 {
     std::string_view section;
@@ -48,8 +49,16 @@ constexpr std::array schema = {
     Entry{"spacing", "before_control_parentheses", &Settings::space_before_control},
     Entry{"spacing", "before_function_parentheses", &Settings::space_before_function},
     Entry{"spacing", "inside_parentheses", &Settings::space_inside_parentheses},
-    Entry{"declarations", "pointer_alignment", &Settings::pointer_at_type, "type", "name"},
-    Entry{"declarations", "reference_alignment", &Settings::reference_at_type, "type", "name"},
+    Entry{"spacing", "inside_brackets", &Settings::space_inside_brackets},
+    Entry{"spacing", "inside_angles", &Settings::space_inside_angles},
+    Entry{"spacing", "inside_braced_initializers", &Settings::space_inside_braced_initializers},
+    Entry{"spacing", "after_cast", &Settings::space_after_cast},
+    Entry{"spacing", "after_unary_operators", &Settings::space_after_unary_operators},
+    Entry{"spacing", "after_template_keyword", &Settings::space_after_template_keyword},
+    Entry{"spacing", "before_template_brackets", &Settings::space_before_template_brackets},
+    Entry{"spacing", "before_inheritance_colon", &Settings::space_before_inheritance_colon},
+    Entry{"declarations", "pointer_alignment", &Settings::pointer_alignment},
+    Entry{"declarations", "reference_alignment", &Settings::reference_alignment},
     Entry{"blank_lines", "between_functions", &Settings::between_functions, "", "", 0, 16},
     Entry{"blank_lines", "between_types", &Settings::between_types, "", "", 0, 16},
     Entry{"blank_lines", "max_consecutive", &Settings::max_consecutive, "", "", 0, 16},
@@ -58,6 +67,7 @@ constexpr std::array schema = {
     Entry{"wrapping", "function_parameters", &Settings::function_parameters},
     Entry{"wrapping", "call_arguments", &Settings::call_arguments},
     Entry{"wrapping", "constructor_initializers", &Settings::constructor_initializers},
+    Entry{"wrapping", "constructor_initializer_colon", &Settings::constructor_initializer_colon},
     Entry{"wrapping", "base_classes", &Settings::base_classes},
     Entry{"wrapping", "closing_delimiters", &Settings::closing_delimiters_own_line, "own_line", "attach"},
     Entry{"wrapping", "boolean_operators", &Settings::boolean_operators},
@@ -78,6 +88,8 @@ constexpr std::array schema = {
 using namespace std::literals;
 constexpr std::array wrap_names = {"legacy"sv, "when_needed"sv, "always"sv};
 constexpr std::array preprocessor_indent_names = {"preserve"sv, "none"sv, "after_hash"sv, "before_hash"sv, "code"sv};
+constexpr std::array pointer_align_names = {"type"sv, "name"sv, "middle"sv};
+constexpr std::array colon_placement_names = {"after"sv, "before"sv};
 constexpr std::array style_names = {
     "allman"sv,
     "kr"sv,
@@ -126,6 +138,10 @@ bool set(const Entry& entry, std::string_view value, Settings& target)
         return set_enum(value, wrap_names, target.**wrap);
     if (const auto pp = std::get_if<PreprocessorIndent Settings::*>(&entry.field))
         return set_enum(value, preprocessor_indent_names, target.**pp);
+    if (const auto pa = std::get_if<PointerAlign Settings::*>(&entry.field))
+        return set_enum(value, pointer_align_names, target.**pa);
+    if (const auto cp = std::get_if<ColonPlacement Settings::*>(&entry.field))
+        return set_enum(value, colon_placement_names, target.**cp);
     unsigned number = 0;
     const auto end = value.data() + value.size();
     const auto parsed = std::from_chars(value.data(), end, number);
@@ -230,7 +246,7 @@ std::optional<Settings> preset(std::string_view name)
         Settings s;
         s.max_line_length = 100;
         s.break_controls = false;
-        s.pointer_at_type = false;
+        s.pointer_alignment = PointerAlign::name;
         return s;
     }}, Preset{"compact", [] {
         Settings s;
@@ -257,8 +273,8 @@ std::optional<Settings> preset(std::string_view name)
         s.max_line_length = 79;
         s.indent_cases = false;
         s.space_before_function = true;
-        s.pointer_at_type = false;
-        s.reference_at_type = false;
+        s.pointer_alignment = PointerAlign::name;
+        s.reference_alignment = PointerAlign::name;
         return s;
     }}, Preset{"linux", [] {
         Settings s;
@@ -272,8 +288,8 @@ std::optional<Settings> preset(std::string_view name)
         s.else_own_line = false;
         s.catch_own_line = false;
         s.indent_cases = false;
-        s.pointer_at_type = false;
-        s.reference_at_type = false;
+        s.pointer_alignment = PointerAlign::name;
+        s.reference_alignment = PointerAlign::name;
         return s;
     }}, Preset{"google", [] {
         Settings s;
@@ -301,8 +317,8 @@ std::optional<Settings> preset(std::string_view name)
         s.else_own_line = false;
         s.catch_own_line = false;
         s.indent_cases = false;
-        s.pointer_at_type = false;
-        s.reference_at_type = false;
+        s.pointer_alignment = PointerAlign::name;
+        s.reference_alignment = PointerAlign::name;
         return s;
     }}, Preset{"microsoft", [] {
         Settings s;
@@ -350,6 +366,10 @@ std::string generate(const Settings& settings)
             result += wrap_names[static_cast<std::size_t>(settings.**wrap)];
         else if (const auto pp = std::get_if<PreprocessorIndent Settings::*>(&entry.field))
             result += preprocessor_indent_names[static_cast<std::size_t>(settings.**pp)];
+        else if (const auto pa = std::get_if<PointerAlign Settings::*>(&entry.field))
+            result += pointer_align_names[static_cast<std::size_t>(settings.**pa)];
+        else if (const auto cp = std::get_if<ColonPlacement Settings::*>(&entry.field))
+            result += colon_placement_names[static_cast<std::size_t>(settings.**cp)];
         else
             result += std::to_string(settings.*std::get<unsigned Settings::*>(entry.field));
         result += '\n';

@@ -1,0 +1,102 @@
+{
+  "name": "cstyle",
+  "displayName": "CStyle Formatter",
+  "description": "Safe, explicit C and C++ formatting and range formatting powered by CStyle.",
+  "version": "0.6.0",
+  "publisher": "cstyle",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Formatters",
+    "Programming Languages"
+  ],
+  "activationEvents": [
+    "onLanguage:c",
+    "onLanguage:cpp",
+    "onLanguage:cuda-cpp"
+  ],
+  "main": "./extension.js",
+  "scripts": {
+    "test": "node --test test/formatter.test.js"
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "ini",
+        "extensions": [
+          ".cstyle"
+        ],
+        "filenames": [
+          ".cstyle"
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "command": "cstyle.generateConfig",
+        "title": "CStyle: Generate .cstyle Config"
+      },
+      {
+        "command": "cstyle.selectStyle",
+        "title": "CStyle: Select Built-in Style"
+      },
+      {
+        "command": "cstyle.showOutput",
+        "title": "CStyle: Show Output Log"
+      }
+    ],
+    "configuration": {
+      "title": "CStyle",
+      "properties": {
+        "cstyle.executablePath": {
+          "type": "string",
+          "default": "cstyle",
+          "description": "Path to the cstyle executable. Supports ${workspaceFolder}."
+        },
+        "cstyle.style": {
+          "type": "string",
+          "default": "",
+          "enum": [
+            "",
+            "allman",
+            "kr",
+            "compact",
+            "stroustrup",
+            "gnu",
+            "linux",
+            "google",
+            "llvm",
+            "microsoft",
+            "webkit",
+            "jsf"
+          ],
+          "description": "Built-in style preset (--style). Leave empty to use .cstyle config discovery or cstyle.configPath."
+        },
+        "cstyle.configPath": {
+          "type": "string",
+          "default": "",
+          "description": "Explicit path to a .cstyle configuration file (--config). Ignored when cstyle.style is set."
+        },
+        "cstyle.strict": {
+          "type": "boolean",
+          "default": false,
+          "description": "Require a .cstyle configuration file (--strict). Ignored when cstyle.style is set."
+        },
+        "cstyle.extraArgs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Additional command-line arguments passed to cstyle."
+        },
+        "cstyle.showRefusalDiagnostics": {
+          "type": "boolean",
+          "default": true,
+          "description": "Report CStyle safety refusals in the Problems panel."
+        }
+      }
+    }
+  }
+}

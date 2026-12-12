@@ -32,6 +32,14 @@ after_comma = true
 before_control_parentheses = true
 before_function_parentheses = false
 inside_parentheses = false
+inside_brackets = false
+inside_angles = false
+inside_braced_initializers = false
+after_cast = false
+after_unary_operators = false
+after_template_keyword = true
+before_template_brackets = false
+before_inheritance_colon = true
 
 [declarations]
 pointer_alignment = type
@@ -48,6 +56,7 @@ template_arguments = legacy
 function_parameters = legacy
 call_arguments = legacy
 constructor_initializers = legacy
+constructor_initializer_colon = after
 base_classes = legacy
 closing_delimiters = own_line
 boolean_operators = legacy
