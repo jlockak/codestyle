@@ -56,7 +56,9 @@ struct Scanner
     void consume_newline()
     {
         if (starts("\r\n"))
+        {
             ++pos;
+        }
         ++pos;
     }
 
@@ -78,10 +80,14 @@ struct Scanner
                     malformed_directive = true;
                 }
                 else
+                {
                     pos = end + 2;
+                }
             }
             else if (preprocessing && starts("//"))
+            {
                 preprocessing = false;
+            }
             else if (preprocessing && (at() == '"' || at() == char(39)))
             {
                 const auto quote = at();
@@ -100,12 +106,18 @@ struct Scanner
                     ++pos;
                 }
                 if (at() == quote)
+                {
                     ++pos;
+                }
             }
             else if (newline(at()))
+            {
                 break;
+            }
             else
+            {
                 ++pos;
+            }
         }
     }
 
@@ -118,9 +130,13 @@ struct Scanner
             const auto begin = pos;
             while (pos < source.size() && pos - begin <= 16 && at() != '(' && !space(at()) && at() != ')' && at()
                 != '\\' && at() != '\0')
+            {
                 ++pos;
+            }
             if (at() != '(' || pos - begin > 16)
+            {
                 return Kind::invalid;
+            }
             const auto delimiter = source.substr(begin, pos - begin);
             std::string close = ")";
             close.append(delimiter);
@@ -128,7 +144,9 @@ struct Scanner
             const auto end = source.find(close, pos + 1);
             pos = end == source.npos ? source.size() : end + close.size();
             if (end == source.npos)
+            {
                 return Kind::invalid;
+            }
         }
         else
         {
@@ -143,19 +161,29 @@ struct Scanner
                         continue;
                     }
                     if (pos == source.size())
+                    {
                         return Kind::invalid;
+                    }
                 }
                 if (at() == '\0')
+                {
                     return Kind::invalid;
+                }
                 ++pos;
             }
             if (at() != quote)
+            {
                 return Kind::invalid;
+            }
             ++pos;
         }
         if (language == Language::cpp && alpha(at()))
+        {
             while (word(at()))
+            {
                 ++pos;
+            }
+        }
         return Kind::literal;
     }
 
@@ -176,7 +204,9 @@ struct Scanner
                     at_line_start = true;
                 }
                 else
+                {
                     ++pos;
+                }
             } while (space(at()));
             return Kind::whitespace;
         }
@@ -197,11 +227,15 @@ struct Scanner
             while (pos < source.size() && !starts("*/"))
             {
                 if (newline(at()))
+                {
                     at_line_start = true;
+                }
                 ++pos;
             }
             if (!starts("*/"))
+            {
                 return Kind::invalid;
+            }
             pos += 2;
             return Kind::block_comment;
         }
@@ -214,13 +248,23 @@ struct Scanner
         at_line_start = false;
         constexpr std::array raw = {"u8R\"", "uR\"", "UR\"", "LR\"", "R\""};
         if (language == Language::cpp)
+        {
             for (const std::string_view prefix : raw)
+            {
                 if (starts(prefix))
+                {
                     return literal(prefix);
+                }
+            }
+        }
         constexpr std::array quoted = {"u8\"", "u\"", "U\"", "L\"", "\"", "u8'", "u'", "U'", "L'", "'"};
         for (const std::string_view prefix : quoted)
+        {
             if (starts(prefix))
+            {
                 return literal(prefix);
+            }
+        }
         if (alpha(at()))
         {
             do
@@ -235,12 +279,18 @@ struct Scanner
             while (true)
             {
                 if (word(at()) || at() == '.' || (language == Language::cpp && at() == '\'' && word(at(1))))
+                {
                     ++pos;
+                }
                 else if ((at() == '+' || at() == '-') && pos > begin && std::string_view("eEpP").find(source[pos - 1])
                     != source.npos)
+                {
                     ++pos;
+                }
                 else
+                {
                     break;
+                }
             }
             return Kind::number;
         }
@@ -283,9 +333,13 @@ struct Scanner
         {
             if (language == Language::c && (candidate == "<=>" || candidate == "->*" || candidate == "::" || candidate
                 == ".*"))
+            {
                 continue;
+            }
             if (language == Language::cpp && candidate == "<:" && starts("<::") && at(3) != ':' && at(3) != '>')
+            {
                 continue;
+            }
             if (starts(candidate))
             {
                 pos += candidate.size();
@@ -320,12 +374,16 @@ Diagnostic diagnostic(std::string_view source, std::size_t offset, std::string m
         if (newline(source[i]))
         {
             if (source[i] == '\r' && i + 1 < offset && source[i + 1] == '\n')
+            {
                 ++i;
+            }
             ++line;
             column = 1;
         }
         else
+        {
             ++column;
+        }
     }
     return {offset, line, column, std::move(message)};
 }

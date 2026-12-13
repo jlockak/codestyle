@@ -9,7 +9,9 @@ Result round_trip(std::string_view source, Language language)
     {
         result.bytes.append(token.spelling(source));
         if (token.kind == detail::Kind::invalid)
+        {
             result.diagnostics.push_back(detail::diagnostic(source, token.begin, "invalid token"));
+        }
     }
     return result;
 }

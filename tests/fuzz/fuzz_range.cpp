@@ -12,7 +12,9 @@
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size)
 {
     if (size < 4)
+    {
         return 0;
+    }
     const std::uint8_t mode = data[0];
     const std::uint8_t a = data[1];
     const std::uint8_t b = data[2];

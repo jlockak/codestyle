@@ -47,14 +47,24 @@ int main(int argc, char** argv)
         {
             std::vector<fs::path> entries;
             for (const auto& entry : fs::recursive_directory_iterator(target, ec))
+            {
                 if (entry.is_regular_file(ec))
+                {
                     entries.push_back(entry.path());
+                }
+            }
             for (const auto& file : entries)
+            {
                 if (cstyle::fuzz::run_path(file) != 0)
+                {
                     return 1;
+                }
+            }
         }
         else if (cstyle::fuzz::run_path(target) != 0)
+        {
             return 1;
+        }
     }
     return 0;
 }

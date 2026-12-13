@@ -135,3 +135,87 @@ converges(
 # Invalid enum values rejected
 run_cstyle(ptr_src, '[declarations]\npointer_alignment = invalid\n', expected=2)
 run_cstyle(ptr_src, '[wrapping]\nconstructor_initializer_colon = middle\n', expected=2)
+run_cstyle(ptr_src, '[braces]\ninsert_control_braces = maybe\n', expected=2)
+
+# Opt-in brace insertion for unbraced control statements
+brace_cfg = '[braces]\ninsert_control_braces = true\n'
+brace_src = (
+    b'void demo(bool a, bool b)\n'
+    b'{\n'
+    b'    if (a)\n'
+    b'        if (b)\n'
+    b'            foo();\n'
+    b'        else\n'
+    b'            bar();\n'
+    b'    else if (b)\n'
+    b'        baz();\n'
+    b'    else\n'
+    b'        qux();\n'
+    b'    for (int i = 0; i < 3; ++i)\n'
+    b'        while (cond && check(items[i]))\n'
+    b'            step();\n'
+    b'    do\n'
+    b'        tick();\n'
+    b'    while (running());\n'
+    b'    if constexpr (sizeof(int) > 1)\n'
+    b'        items = {};\n'
+    b'}\n'
+)
+brace_expected = (
+    b'void demo(bool a, bool b)\n'
+    b'{\n'
+    b'    if (a)\n'
+    b'    {\n'
+    b'        if (b)\n'
+    b'        {\n'
+    b'            foo();\n'
+    b'        }\n'
+    b'        else\n'
+    b'        {\n'
+    b'            bar();\n'
+    b'        }\n'
+    b'    }\n'
+    b'    else if (b)\n'
+    b'    {\n'
+    b'        baz();\n'
+    b'    }\n'
+    b'    else\n'
+    b'    {\n'
+    b'        qux();\n'
+    b'    }\n'
+    b'    for (int i = 0; i < 3; ++i)\n'
+    b'    {\n'
+    b'        while (cond && check(items[i]))\n'
+    b'        {\n'
+    b'            step();\n'
+    b'        }\n'
+    b'    }\n'
+    b'    do\n'
+    b'    {\n'
+    b'        tick();\n'
+    b'    } while (running());\n'
+    b'    if constexpr (sizeof(int) > 1)\n'
+    b'    {\n'
+    b'        items = {};\n'
+    b'    }\n'
+    b'}\n'
+)
+converges(brace_src, brace_expected, brace_cfg)
+
+# Brace insertion respects K&R attached braces, comments, cstyle:off, and directives
+kr_brace_cfg = '[general]\nbased_on = kr\n[braces]\ninsert_control_braces = true\n'
+converges(
+    b'void g(bool a)\n{\n    if (a) // why\n        foo(); // done\n    else\n        bar();\n}\n',
+    b'void g(bool a)\n{\n    if (a) // why\n    {\n        foo(); // done\n    }\n    else {\n        bar();\n    }\n}\n',
+    kr_brace_cfg,
+)
+converges(
+    b'void g(bool a)\n{\n    if (a)\n        foo();\n    else\n        bar();\n}\n',
+    b'void g(bool a)\n{\n    if (a) {\n        foo();\n    } else {\n        bar();\n    }\n}\n',
+    '[general]\nbased_on = kr\n[braces]\nelse = attach\ninsert_control_braces = true\n',
+)
+converges(
+    b'void h(bool a)\n{\n// cstyle:off\n    if (a)\n        foo();\n// cstyle:on\n    if (a)\n#ifdef FLAG\n        foo();\n#else\n        bar();\n#endif\n}\n',
+    b'void h(bool a)\n{\n// cstyle:off\n    if (a)\n        foo();\n// cstyle:on\n    if (a)\n#ifdef FLAG\n        foo();\n#else\n        bar();\n#endif\n}\n',
+    brace_cfg,
+)

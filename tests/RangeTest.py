@@ -100,6 +100,43 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as directory:
     assert b'// This out of range comment is way longer than thirty-five columns.\n' in out_combo
     assert b'// This in range comment is way\n// longer than thirty-five columns.\n' in out_combo
 
+    cfg.write_text(
+        '[general]\nmax_line_length = 32\n[comments]\nreflow = true\njoin_paragraphs = true\n',
+        encoding='utf-8',
+    )
+    neighbor = b'// This neighboring line stays unchanged and too long.\n'
+    selected = neighbor + b'// This selected line wraps into two lines.\n'
+    result = run('--stdin', '--language', 'cpp', '--config', cfg, '--lines', '2', '--explain', data=selected)
+    assert result.stdout == neighbor + b'// This selected line wraps into\n// two lines.\n'
+    assert result.stderr.splitlines() == [b'<stdin>:2:1: explain comment_reflow (comments.join_paragraphs)']
+
+    cfg.write_text('[braces]\ninsert_control_braces = true\n', encoding='utf-8')
+    ranged_ctrl = (
+        b'void demo(bool a)\n'
+        b'{\n'
+        b'    if (a)\n'
+        b'        foo();\n'
+        b'    else\n'
+        b'        bar();\n'
+        b'}\n'
+    )
+    out_then = run('--stdin', '--language', 'cpp', '--config', cfg, '--lines', '3:4', '--explain', data=ranged_ctrl)
+    assert out_then.stdout == (
+        b'void demo(bool a)\n'
+        b'{\n'
+        b'    if (a)\n'
+        b'    {\n'
+        b'        foo();\n'
+        b'    }\n'
+        b'    else\n'
+        b'        bar();\n'
+        b'}\n'
+    ), out_then.stdout
+    assert b'explain brace_insertion (braces.insert_control_braces)' in out_then.stderr
+    # Selecting only the body line does not rewrite the out-of-range control header
+    body_only = run('--stdin', '--language', 'cpp', '--config', cfg, '--lines', '4:4', data=ranged_ctrl).stdout
+    assert body_only == ranged_ctrl, body_only
+
     target = cwd / 'sample.cpp'
     target.write_bytes(nested)
     run('--check', '--lines', '3:3', target, expected=1)

@@ -129,6 +129,12 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as directory:
     assert 'explain alignment (alignment.assignments)' in align_err
     assert 'explain spacing (spacing.binary_operators)' in align_err
 
+    brace_cfg = root / 'brace_explain.cstyle'
+    brace_cfg.write_text('[braces]\ninsert_control_braces = true\n', encoding='utf-8')
+    brace_res = run(root, '--check', '--explain', '--config', brace_cfg, '--stdin', '--language', 'cpp',
+                    data=b'void f(bool a)\n{\n    if (a)\n        foo();\n}\n', expected=1)
+    assert b'explain brace_insertion (braces.insert_control_braces)' in brace_res.stderr
+
     # Untraced / normal path invariance: formatting with and without --explain yields identical bytes.
     raw_wrap = b'void f(int a, int b, int c, int d){int x=1+2;}\n'
     no_exp = run(proj, '--stdin', '--language', 'cpp', data=raw_wrap).stdout

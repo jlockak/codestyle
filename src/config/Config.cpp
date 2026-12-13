@@ -38,6 +38,7 @@ constexpr std::array schema = {
     Entry{"braces", "compact_single_statement_functions", &Settings::compact_single_statement_functions},
     Entry{"braces", "compact_empty_lambdas", &Settings::compact_empty_lambdas},
     Entry{"braces", "compact_single_statement_lambdas", &Settings::compact_single_statement_lambdas},
+    Entry{"braces", "insert_control_braces", &Settings::insert_control_braces},
     Entry{"indentation", "namespaces", &Settings::indent_namespaces},
     Entry{"indentation", "access_modifiers", &Settings::indent_access},
     Entry{"indentation", "switch_cases", &Settings::indent_cases},
@@ -109,7 +110,9 @@ std::string_view trim(std::string_view value)
 {
     const auto first = value.find_first_not_of(" \t\r");
     if (first == value.npos)
+    {
         return {};
+    }
     return value.substr(first, value.find_last_not_of(" \t\r") - first + 1);
 }
 
@@ -132,25 +135,39 @@ bool set(const Entry& entry, std::string_view value, Settings& target)
     if (const auto flag = std::get_if<bool Settings::*>(& entry.field))
     {
         if (value != entry.yes && value != entry.no)
+        {
             return false;
+        }
         target.**flag = value == entry.yes;
         return true;
     }
     if (const auto wrap = std::get_if<Wrap Settings::*>(&entry.field))
+    {
         return set_enum(value, wrap_names, target.**wrap);
+    }
     if (const auto pp = std::get_if<PreprocessorIndent Settings::*>(&entry.field))
+    {
         return set_enum(value, preprocessor_indent_names, target.**pp);
+    }
     if (const auto pa = std::get_if<PointerAlign Settings::*>(&entry.field))
+    {
         return set_enum(value, pointer_align_names, target.**pa);
+    }
     if (const auto cp = std::get_if<ColonPlacement Settings::*>(&entry.field))
+    {
         return set_enum(value, colon_placement_names, target.**cp);
+    }
     if (const auto inc = std::get_if<IncludeSort Settings::*>(&entry.field))
+    {
         return set_enum(value, include_sort_names, target.**inc);
+    }
     unsigned number = 0;
     const auto end = value.data() + value.size();
     const auto parsed = std::from_chars(value.data(), end, number);
     if (parsed.ec != std::errc{} || parsed.ptr != end || number < entry.minimum || number > entry.maximum)
+    {
         return false;
+    }
     target.*std::get<unsigned Settings::*>(entry.field) = number;
     return true;
 }
@@ -170,7 +187,9 @@ bool parse(std::string_view source, Settings& settings, std::string& error)
     std::set<const Entry*> seen;
     std::size_t line = 0;
     if (source.starts_with("\xef\xbb\xbf"))
+    {
         source.remove_prefix(3);
+    }
     while (!source.empty())
     {
         ++line;
@@ -178,8 +197,11 @@ bool parse(std::string_view source, Settings& settings, std::string& error)
         const auto text = trim(source.substr(0, end));
         source = end == source.npos ? std::string_view{} : source.substr(end + 1);
         if (text.empty() || text.starts_with('#') || text.starts_with(';'))
+        {
             continue;
-        const auto fail = [&](std::string_view message) {
+        }
+        const auto fail = [&](std::string_view message)
+        {
             error = std::to_string(line) + ": " + std::string(message);
             return false;
         };
@@ -188,35 +210,55 @@ bool parse(std::string_view source, Settings& settings, std::string& error)
             section = trim(text.substr(1, text.size() - 2));
             bool known = false;
             for (const auto& entry : schema)
+            {
                 known |= entry.section == section;
+            }
             if (!known)
+            {
                 return fail("unknown section");
+            }
             if (!sections.insert(section).second)
+            {
                 return fail("duplicate section");
+            }
             continue;
         }
         const auto equal = text.find('=');
         if (equal == text.npos)
+        {
             return fail("expected a setting assignment");
+        }
         const auto key = trim(text.substr(0, equal));
         const auto value = trim(text.substr(equal + 1));
         if (section == "general" && key == "based_on")
         {
             if (base)
+            {
                 return fail("duplicate setting");
+            }
             base = preset(value);
             if (!base)
+            {
                 return fail("unknown base style");
+            }
             continue;
         }
         const Entry* match = nullptr;
         for (const auto& entry : schema)
+        {
             if (entry.section == section && entry.key == key)
+            {
                 match = &entry;
+            }
+        }
         if (!match)
+        {
             return fail("unknown setting");
+        }
         if (!seen.insert(match).second)
+        {
             return fail("duplicate setting");
+        }
         assignments.push_back({match, value, line});
     }
     auto parsed = base.value_or(Settings{});
@@ -244,15 +286,18 @@ std::optional<Settings> preset(std::string_view name)
         std::string_view name;
         Settings(*build)();
     };
-    static constexpr std::array presets = {Preset{"allman", [] {
+    static constexpr std::array presets = {Preset{"allman", []
+    {
         return Settings{};
-    }}, Preset{"kr", [] {
+    }}, Preset{"kr", []
+    {
         Settings s;
         s.max_line_length = 100;
         s.break_controls = false;
         s.pointer_alignment = PointerAlign::name;
         return s;
-    }}, Preset{"compact", [] {
+    }}, Preset{"compact", []
+    {
         Settings s;
         s.indent_size = 2;
         s.continuation = 2;
@@ -262,7 +307,8 @@ std::optional<Settings> preset(std::string_view name)
         s.break_types = false;
         s.break_controls = false;
         return s;
-    }}, Preset{"stroustrup", [] {
+    }}, Preset{"stroustrup", []
+    {
         Settings s;
         s.max_line_length = 80;
         s.break_types = false;
@@ -270,7 +316,8 @@ std::optional<Settings> preset(std::string_view name)
         s.break_controls = false;
         s.indent_cases = false;
         return s;
-    }}, Preset{"gnu", [] {
+    }}, Preset{"gnu", []
+    {
         Settings s;
         s.indent_size = 2;
         s.continuation = 2;
@@ -280,7 +327,8 @@ std::optional<Settings> preset(std::string_view name)
         s.pointer_alignment = PointerAlign::name;
         s.reference_alignment = PointerAlign::name;
         return s;
-    }}, Preset{"linux", [] {
+    }}, Preset{"linux", []
+    {
         Settings s;
         s.indent_size = 8;
         s.use_tabs = true;
@@ -295,7 +343,8 @@ std::optional<Settings> preset(std::string_view name)
         s.pointer_alignment = PointerAlign::name;
         s.reference_alignment = PointerAlign::name;
         return s;
-    }}, Preset{"google", [] {
+    }}, Preset{"google", []
+    {
         Settings s;
         s.indent_size = 2;
         s.continuation = 4;
@@ -309,7 +358,8 @@ std::optional<Settings> preset(std::string_view name)
         s.compact_empty_functions = true;
         s.compact_empty_lambdas = true;
         return s;
-    }}, Preset{"llvm", [] {
+    }}, Preset{"llvm", []
+    {
         Settings s;
         s.indent_size = 2;
         s.continuation = 2;
@@ -324,26 +374,35 @@ std::optional<Settings> preset(std::string_view name)
         s.pointer_alignment = PointerAlign::name;
         s.reference_alignment = PointerAlign::name;
         return s;
-    }}, Preset{"microsoft", [] {
+    }}, Preset{"microsoft", []
+    {
         Settings s;
         s.indent_cases = false;
         return s;
-    }}, Preset{"webkit", [] {
+    }}, Preset{"webkit", []
+    {
         Settings s;
+        s.break_types = false;
         s.break_namespaces = false;
         s.break_controls = false;
         s.else_own_line = false;
         s.catch_own_line = false;
         s.indent_cases = false;
         return s;
-    }}, Preset{"jsf", [] {
+    }}, Preset{"jsf", []
+    {
         Settings s;
         s.break_lambdas = true;
+        s.insert_control_braces = true;
         return s;
     }}};
     for (const auto& entry : presets)
+    {
         if (entry.name == name)
+        {
             return entry.build();
+        }
+    }
     return {};
 }
 
@@ -356,7 +415,9 @@ std::string generate(const Settings& settings)
         if (section != entry.section)
         {
             if (!result.empty())
+            {
                 result += '\n';
+            }
             section = entry.section;
             result += '[';
             result += section;
@@ -365,19 +426,33 @@ std::string generate(const Settings& settings)
         result += entry.key;
         result += " = ";
         if (const auto flag = std::get_if<bool Settings::*>(& entry.field))
+        {
             result += settings.**flag ? entry.yes : entry.no;
+        }
         else if (const auto wrap = std::get_if<Wrap Settings::*>(&entry.field))
+        {
             result += wrap_names[static_cast<std::size_t>(settings.**wrap)];
+        }
         else if (const auto pp = std::get_if<PreprocessorIndent Settings::*>(&entry.field))
+        {
             result += preprocessor_indent_names[static_cast<std::size_t>(settings.**pp)];
+        }
         else if (const auto pa = std::get_if<PointerAlign Settings::*>(&entry.field))
+        {
             result += pointer_align_names[static_cast<std::size_t>(settings.**pa)];
+        }
         else if (const auto cp = std::get_if<ColonPlacement Settings::*>(&entry.field))
+        {
             result += colon_placement_names[static_cast<std::size_t>(settings.**cp)];
+        }
         else if (const auto inc = std::get_if<IncludeSort Settings::*>(&entry.field))
+        {
             result += include_sort_names[static_cast<std::size_t>(settings.**inc)];
+        }
         else
+        {
             result += std::to_string(settings.*std::get<unsigned Settings::*>(entry.field));
+        }
         result += '\n';
     }
     return result;

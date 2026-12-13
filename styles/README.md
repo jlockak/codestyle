@@ -1,6 +1,6 @@
 # CStyle starter guides
 
-Use one configuration for the whole team. These are project conventions inspired by familiar brace styles. Each file contains the complete CStyle configuration.
+Each preset is a complete CStyle configuration. The table shows the formatter's settings. The notes below describe how they map to the published guides.
 
 | Guide | Indent | Soft width | Function braces | Control braces | `else` / `catch` | Pointer / Reference |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -13,10 +13,10 @@ Use one configuration for the whole team. These are project conventions inspired
 | [Google](google.cstyle) | 2 spaces | 80 | Attached | Attached | Attached | `int* p` / `int& r` |
 | [LLVM](llvm.cstyle) | 2 spaces | 80 | Attached | Attached | Attached | `int *p` / `int &r` |
 | [Microsoft](microsoft.cstyle) | 4 spaces | 120 | Next line | Next line | Own line | `int* p` / `int& r` |
-| [WebKit](webkit.cstyle) | 4 spaces | 120 | Next line | Attached | Own line / Attached\* | `int* p` / `int& r` |
+| [WebKit](webkit.cstyle) | 4 spaces | 120 | Next line | Attached | Attached | `int* p` / `int& r` |
 | [JSF (F-35)](jsf.cstyle) | 4 spaces | 120 | Next line | Next line | Own line | `int* p` / `int& r` |
 
-Allman matches the repository default. All presets leave namespace bodies unindented, leave access modifiers unindented, and use `legacy` wrapping unless overridden. WebKit attaches `else` and `catch` after closing braces while breaking function and type braces onto new lines.
+Allman matches the built-in default when no configuration file is loaded, while this repository's checked-in `.cstyle` uses JSF. The **Control braces** column shows where opening braces go when a control body has braces. The separate `[braces] insert_control_braces` setting adds missing braces. JSF enables insertion by default. Allman and the other presets preserve unbraced bodies by default.
 
 List the built-in guides, then preview a guide from the repository root.
 
@@ -60,15 +60,15 @@ auto combine(
 }
 ```
 
-The function and call settings also accept a maximum inline item count. A zero value uses width alone. Nested lists have independent layout decisions. Shared \`>>\` closers and protected macro arguments keep their lexical boundaries.
+The function and call settings also accept a maximum inline item count. A zero value uses width alone. Nested lists have independent layout decisions. Shared `>>` closers and protected macro arguments keep their lexical boundaries.
 
 ## Examples
 
 These guides format this C input differently.
 
-\`\`\`c
+```c
 int f(int*p){if(*p){return read(p);}return 0;}
-\`\`\`
+```
 
 ### Allman
 
@@ -106,15 +106,17 @@ int f(int* p) {
 }
 ```
 
-## Approximations for named conventions
+## Scope of the presets
 
-CStyle expresses explicit spacing, indentation, brace placement, and wrapping policies without rewriting tokens or reflowing comments. The eight additional presets approximate their upstream guides within those limits:
+The presets apply the formatting rules CStyle can express. Project conventions such as naming, header guards, and semantic rules require separate checks.
 
-- **Stroustrup (`stroustrup`)**: Matches 4-space indentation, 80-column soft limit, Allman function braces, attached control/type/namespace braces, `else`/`catch` on new lines, `switch_cases = false`, and type-aligned pointers/references.
-- **GNU (`gnu`)**: Uses 2-space indentation, 79-column soft limit, space before function parentheses (`foo (x)`), name-aligned pointers/references, and `switch_cases = false`. *Approximation:* CStyle aligns control braces with their statement instead of GNU's 2-space half-indent on `{`, and keeps return types on the function header line.
-- **Linux (`linux`)**: Uses 8-column tabs (`use_tabs = true`), 80-column soft limit, K&R brace placement with attached `} else {`, `switch_cases = false`, and name-aligned pointers/references.
-- **Google (`google`)**: Uses 2-space indentation, 4-space continuations, 80-column soft limit, attached braces, `} else {`, compact empty functions/lambdas, indented `case` labels, and type-aligned pointers/references. *Approximation:* CStyle's boolean `access_modifiers = false` keeps `public:`/`private:` at column 0 instead of Google's `+1` space; header-guard/include sorting and comment reflow are out of scope.
-- **LLVM (`llvm`)**: Uses 2-space indentation, 80-column soft limit, attached braces, `} else {`, `switch_cases = false`, and name-aligned pointers/references. *Approximation:* `#include` sorting and closing namespace comments are not synthesized.
-- **Microsoft (`microsoft`)**: Uses 4-space indentation, 120-column soft limit, Allman braces, type-aligned pointers/references, and `switch_cases = false`.
-- **WebKit (`webkit`)**: Uses 4-space indentation, 120-column soft limit, new-line braces for functions and types, attached braces for namespaces and control blocks with `} else {`, `switch_cases = false`, and type-aligned pointers/references. *Approximation:* Constructor initializer colons follow CStyle's `constructor_initializers` wrapping policy rather than WebKit's standalone colon line.
-- **JSF AV C++ (`jsf`)**: Models F-35 Joint Strike Fighter Air Vehicle C++ rules for 120-column line limits (AV Rule 41), spaces without tabs (AV Rule 43), 4-space indentation (AV Rule 44), Allman braces on separate lines including lambdas (`lambdas = break`, AV Rule 60), no compact single-statement/empty bodies, and type-aligned pointers/references. *Approximation:* CStyle does not synthesize missing braces on unbraced statements (AV Rule 59) or enforce naming, comment, or semantic rules.
+- **Allman (`allman`)** puts braces for functions, types, namespaces, and control blocks on separate lines. CStyle supplies the indentation and soft width defaults. Set `insert_control_braces = true` in the `[braces]` section to add missing braces to eligible control bodies. [Artistic Style brace options](https://astyle.sourceforge.net/astyle.html)
+- **K&R-inspired (`kr`)** uses the K&R split between function and control braces. The four-space indent, 100-column soft width, and `else` on its own line are CStyle choices. **Compact (`compact`)** is a CStyle preset.
+- **Stroustrup (`stroustrup`)** uses the placement for function, class, and control braces shown in Stroustrup's FAQ, along with type-aligned pointers. The 80-column soft width is a CStyle choice. [Stroustrup's C++ Style and Technique FAQ](https://stroustrup.com/bs_faq2.html#layout)
+- **GNU (`gnu`)** uses a 79-column soft width, two-space indent, and a space before function parentheses. CStyle aligns control braces with the control statement and keeps the return type on the function header. GNU calls for a two-space indent on nested braces and places the return type of a function definition on its own line. [GNU Coding Standards](https://www.gnu.org/prep/standards/standards.pdf#page=37)
+- **Linux (`linux`)** uses eight-column tabs, an 80-column soft width, and `case` labels aligned with `switch`. Linux calls for simple single-statement bodies to omit braces, with an exception for mixed-length branches. CStyle preserves existing braces and unbraced bodies. [Linux kernel coding style](https://www.kernel.org/doc/html/latest/process/coding-style.html)
+- **Google (`google`)** uses two-space indentation, four-space continuations, an 80-column soft width, attached braces, and indented `case` labels. Google permits some short unbraced bodies and requires braces in other cases. CStyle preserves both forms and aligns access labels with the class declaration. Google's access labels use a one-space indent. [Google C++ Style Guide](https://google.github.io/styleguide/cppguide.html#Formatting)
+- **LLVM (`llvm`)** uses two-space indentation, an 80-column soft width, attached braces, and unindented namespace bodies. LLVM calls for omitting braces in simple single-statement bodies under specific conditions. CStyle preserves existing braces and unbraced bodies. [LLVM Coding Standards](https://llvm.org/docs/CodingStandards.html)
+- **Microsoft (`microsoft`)** approximates the Microsoft preset in clang-format with four-space indentation, a 120-column soft width, and Allman brace placement for functions, types, namespaces, and control blocks. CStyle uses type-aligned pointers and references. [clang-format preset definitions](https://github.com/llvm/llvm-project/blob/main/clang/lib/Format/Format.cpp)
+- **WebKit (`webkit`)** breaks function braces onto their own lines and attaches type, namespace, and control braces. CStyle applies WebKit's C++ pointer alignment in both language modes. The 120-column soft width is a CStyle choice. CStyle preserves existing control braces, while WebKit omits them for simple one-line bodies and requires them in some cases. [WebKit Code Style Guidelines](https://webkit.org/code-style-guidelines/#braces)
+- **JSF AV C++ (`jsf`)** enables control-brace insertion for AV Rule 59 and places block braces on separate lines for AV Rule 60. Insertion applies when CStyle can safely determine the body boundaries. The four-space indent satisfies AV Rule 44, which requires a consistent indent of at least two spaces. CStyle treats the 120-column limit in AV Rule 41 as a soft width. [JSF AV C++ Coding Standards](https://abougouffa.github.io/awesome-coding-standards/jsf-av-cpp-2015.pdf)

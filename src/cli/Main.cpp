@@ -93,7 +93,9 @@ std::vector<std::string> command_args(int argc, char** argv)
             const int needed = WideCharToMultiByte(CP_UTF8, 0, wargv[i], -1, nullptr, 0, nullptr, nullptr);
             std::string utf8(needed > 0 ? static_cast<std::size_t>(needed - 1) : 0, '\0');
             if (needed > 1)
+            {
                 WideCharToMultiByte(CP_UTF8, 0, wargv[i], -1, utf8.data(), needed, nullptr, nullptr);
+            }
             args.push_back(std::move(utf8));
         }
         LocalFree(wargv);
@@ -102,19 +104,25 @@ std::vector<std::string> command_args(int argc, char** argv)
 #endif
     args.reserve(static_cast<std::size_t>(argc));
     for (int i = 0; i < argc; ++i)
+    {
         args.emplace_back(argv[i]);
+    }
     return args;
 }
 
 std::size_t parse_size(std::string_view value, std::string_view flag)
 {
     if (value.empty())
+    {
         throw std::runtime_error("invalid value for " + std::string(flag));
+    }
     std::size_t number = 0;
     const auto end = value.data() + value.size();
     const auto parsed = std::from_chars(value.data(), end, number);
     if (parsed.ec != std::errc{} || parsed.ptr != end)
+    {
         throw std::runtime_error("invalid value for " + std::string(flag));
+    }
     return number;
 }
 
@@ -125,15 +133,21 @@ cstyle::LineRange parse_line_range(std::string_view value)
     {
         const auto line = parse_size(value, "--lines");
         if (line == 0)
+        {
             throw std::runtime_error("--lines requires 1-based line numbers");
+        }
         return {line, line};
     }
     if (value.find(':', colon + 1) != value.npos)
+    {
         throw std::runtime_error("invalid value for --lines");
+    }
     const auto start = parse_size(value.substr(0, colon), "--lines");
     const auto end = parse_size(value.substr(colon + 1), "--lines");
     if (start == 0 || end < start)
+    {
         throw std::runtime_error("invalid line range");
+    }
     return {start, end};
 }
 
@@ -143,9 +157,12 @@ Options arguments(const std::vector<std::string>& args)
     const auto count = static_cast<int>(args.size());
     std::optional<std::size_t> offset;
     std::optional<std::size_t> length;
-    const auto set_mode = [&](Mode mode) {
+    const auto set_mode = [&](Mode mode)
+    {
         if (result.mode != Mode::print)
+        {
             throw std::runtime_error("conflicting modes");
+        }
         result.mode = mode;
     };
     std::set<std::string_view> seen;
@@ -161,36 +178,64 @@ Options arguments(const std::vector<std::string>& args)
         if (flags && option.size() > 1 && option.starts_with('-'))
         {
             if (option != "--lines" && !seen.insert(option).second)
+            {
                 throw std::runtime_error("duplicate option");
+            }
             if (option == "--check")
+            {
                 set_mode(Mode::check);
+            }
             else if (option == "--diff")
+            {
                 set_mode(Mode::diff);
+            }
             else if (option == "--in-place")
+            {
                 set_mode(Mode::write);
+            }
             else if (option == "--generate-config")
+            {
                 set_mode(Mode::generate);
+            }
             else if (option == "--strict")
+            {
                 result.strict = true;
+            }
             else if (option == "--recursive")
+            {
                 result.recursive = true;
+            }
             else if (option == "--no-ignore")
+            {
                 result.no_ignore = true;
+            }
             else if (option == "--changed")
+            {
                 result.changed = true;
+            }
             else if (option == "--staged")
+            {
                 result.staged = true;
+            }
             else if (option == "--verbose")
+            {
                 result.verbose = true;
+            }
             else if (option == "--stats")
+            {
                 result.stats = true;
+            }
             else if (option == "--explain")
+            {
                 result.explain = true;
+            }
             else if (option.starts_with("--report="))
             {
                 const auto fmt = option.substr(9);
                 if (fmt != "json")
+                {
                     throw std::runtime_error("unsupported report format " + std::string(fmt));
+                }
                 result.report_json = true;
             }
             else if (option == "--report")
@@ -198,107 +243,171 @@ Options arguments(const std::vector<std::string>& args)
                 throw std::runtime_error("use --report=json");
             }
             else if (option == "--stdin")
+            {
                 result.stdin_input = true;
+            }
             else if (option == "--help")
+            {
                 result.help = true;
+            }
             else if (option == "--version")
+            {
                 result.version = true;
+            }
             else if (option == "--list-styles")
+            {
                 result.list_styles = true;
+            }
             else if (option == "--config" || option == "--stdin-filename" || option == "--language" || option
                 == "--style" || option == "--lines" || option == "--offset" || option == "--length" || option
                 == "--jobs")
             {
                 if (++i == count || std::string_view(args[i]).starts_with("--"))
+                {
                     throw std::runtime_error("missing option value");
+                }
                 const std::string_view value = args[i];
                 if (option == "--config")
+                {
                     result.config = cstyle::cli::path_from_utf8(value);
+                }
                 else if (option == "--stdin-filename")
                 {
                     if (value.empty())
+                    {
                         throw std::runtime_error("invalid value for --stdin-filename");
+                    }
                     result.stdin_filename = cstyle::cli::path_from_utf8(value);
                 }
                 else if (option == "--style")
                 {
                     result.style = cstyle::config::preset(value);
                     if (!result.style)
+                    {
                         throw std::runtime_error("unknown style " + std::string(value));
+                    }
                     result.style_name = std::string(value);
                 }
                 else if (option == "--lines")
+                {
                     result.line_ranges.push_back(parse_line_range(value));
+                }
                 else if (option == "--offset")
+                {
                     offset = parse_size(value, "--offset");
+                }
                 else if (option == "--length")
+                {
                     length = parse_size(value, "--length");
+                }
                 else if (option == "--jobs")
                 {
                     result.jobs = parse_size(value, "--jobs");
                     if (result.jobs == 0)
+                    {
                         throw std::runtime_error("invalid value for --jobs");
+                    }
                 }
                 else if (value == "c")
+                {
                     result.language = Language::c;
+                }
                 else if (value == "cpp")
+                {
                     result.language = Language::cpp;
+                }
                 else
+                {
                     throw std::runtime_error("expected language c or cpp");
+                }
             }
             else
+            {
                 throw std::runtime_error("unknown option " + std::string(option));
+            }
         }
         else if (flags && option == "-")
+        {
             result.stdin_input = true;
+        }
         else
+        {
             result.paths.push_back(cstyle::cli::path_from_utf8(option));
+        }
     }
     if (length && !offset)
+    {
         throw std::runtime_error("--length requires --offset");
+    }
     if (offset)
+    {
         result.byte_ranges.push_back({*offset, length.value_or(0)});
+    }
     const bool has_ranges = !result.line_ranges.empty() || !result.byte_ranges.empty();
     if (result.style && (result.config || result.strict))
+    {
         throw std::runtime_error("--style conflicts with --config and --strict");
+    }
     if (result.changed && result.staged)
+    {
         throw std::runtime_error("--changed and --staged cannot be used together");
+    }
     if (result.stdin_filename && !result.stdin_input)
+    {
         throw std::runtime_error("--stdin-filename requires --stdin");
+    }
     if (result.report_json && result.mode != Mode::check)
+    {
         throw std::runtime_error("--report=json requires --check");
+    }
     if (result.mode == Mode::generate)
     {
         const auto source = result.style || result.config;
         if (seen.size() != (source ? 2 : 1) || !result.paths.empty() || result.stdin_input || result.changed
             || result.staged || has_ranges || count != (source ? 4 : 2))
+        {
             throw std::runtime_error("--generate-config accepts only --style or --config");
+        }
     }
     else if (result.help || result.version || result.list_styles)
     {
         if (count != 2)
+        {
             throw std::runtime_error("this option must be used alone");
+        }
     }
     else if (result.changed || result.staged)
     {
         if (!result.paths.empty() || result.recursive || result.stdin_input || has_ranges)
+        {
             throw std::runtime_error(
                 "--changed and --staged cannot be combined with files, recursion, stdin, or ranges"
             );
+        }
         if (result.mode == Mode::print)
+        {
             throw std::runtime_error("--changed and --staged require an explicit mode");
+        }
         if (result.staged && result.mode == Mode::write)
+        {
             throw std::runtime_error("--staged supports only --check or --diff");
+        }
     }
     else if (result.stdin_input)
     {
         if (!result.paths.empty() || result.recursive || result.mode == Mode::write)
+        {
             throw std::runtime_error("stdin conflicts with files, recursion, or writing");
+        }
     }
     else if (result.paths.empty() || (result.mode == Mode::print && (result.paths.size() != 1 || result.recursive)))
+    {
         throw std::runtime_error("multiple files and recursion require an explicit mode");
+    }
     if (has_ranges && (result.recursive || result.paths.size() > 1))
+    {
         throw std::runtime_error("range formatting requires a single file or stdin");
+    }
     return result;
 }
 
@@ -306,14 +415,22 @@ std::optional<Language> detect(const fs::path& path)
 {
     auto suffix = path.extension().string();
     if (suffix == ".c")
+    {
         return Language::c;
+    }
     for (auto& c : suffix)
+    {
         if (c >= 'A' && c <= 'Z')
+        {
             c += 'a' - 'A';
+        }
+    }
     if (suffix == ".c" || suffix == ".cc" || suffix == ".cpp" || suffix == ".cxx" || suffix == ".c++" || suffix == ".h"
         || suffix == ".hh" || suffix == ".hpp" || suffix == ".hxx" || suffix == ".h++" || suffix == ".ipp" || suffix
         == ".ixx")
+    {
         return Language::cpp;
+    }
     return {};
 }
 struct Input
@@ -390,7 +507,9 @@ Discovery discover(const Options& options)
             const auto detected = detect(item.abs_path);
             const auto language = options.language ? options.language : detected;
             if (!language)
+            {
                 continue;
+            }
             discovery.inputs.push_back(
                 {
                     std::move(item.abs_path),
@@ -428,7 +547,9 @@ Discovery discover(const Options& options)
             return discovery;
         }
         if (is_ignored)
+        {
             discovery.ignored.push_back(*options.stdin_filename);
+        }
         discovery.inputs.push_back(
             {
                 *options.stdin_filename,
@@ -486,9 +607,13 @@ std::optional<fs::path> lookup(fs::path dir)
         auto candidate = dir / ".cstyle";
         std::error_code ec;
         if (const auto status = fs::symlink_status(candidate, ec); !ec && fs::exists(status))
+        {
             return candidate;
+        }
         if (!dir.has_relative_path())
+        {
             return {};
+        }
         dir = dir.parent_path();
     }
 }
@@ -498,11 +623,15 @@ cstyle::Settings load_config(const fs::path& path)
     try
     {
         if (!fs::is_regular_file(path))
+        {
             throw std::runtime_error("expected a configuration file");
+        }
         cstyle::Settings settings;
         std::string error;
         if (!cstyle::config::parse(cstyle::cli::read(path), settings, error))
+        {
             throw std::runtime_error(error);
+        }
         return settings;
     }
     catch (const std::exception& error)
@@ -543,7 +672,9 @@ bool apply_config(const Options& options, Discovery& discovery)
         for (auto& input : inputs)
         {
             if (input.ignored)
+            {
                 continue;
+            }
             try
             {
                 if (options.staged && !discovery.repo_root.empty())
@@ -556,9 +687,13 @@ bool apply_config(const Options& options, Discovery& discovery)
                     {
                         auto rel = cstyle::cli::utf8_path(cur.lexically_relative(discovery.repo_root));
                         if (rel == ".")
+                        {
                             rel.clear();
+                        }
                         while (!rel.empty() && rel.back() == '/')
+                        {
                             rel.pop_back();
+                        }
                         const std::string cfg_rel = rel.empty() ? ".cstyle" : rel + "/.cstyle";
                         auto it = staged_cache.find(cfg_rel);
                         if (it == staged_cache.end())
@@ -569,7 +704,9 @@ bool apply_config(const Options& options, Discovery& discovery)
                                 cstyle::Settings s;
                                 std::string error;
                                 if (!cstyle::config::parse(*blob, s, error))
+                                {
                                     throw std::runtime_error(cfg_rel + ": " + error);
+                                }
                                 parsed = std::move(s);
                             }
                             it = staged_cache.emplace(cfg_rel, std::move(parsed)).first;
@@ -581,13 +718,17 @@ bool apply_config(const Options& options, Discovery& discovery)
                             break;
                         }
                         if (cstyle::cli::canonical_path_key(cur) == root_key || !cur.has_relative_path())
+                        {
                             break;
+                        }
                         cur = cur.parent_path();
                     }
                     if (!found)
                     {
                         if (options.strict)
+                        {
                             throw std::runtime_error("strict mode requires a staged .cstyle file");
+                        }
                         continue;
                     }
                     input.settings = *found;
@@ -599,12 +740,16 @@ bool apply_config(const Options& options, Discovery& discovery)
                 if (!config)
                 {
                     if (options.strict)
+                    {
                         throw std::runtime_error("strict mode requires a .cstyle file");
+                    }
                     continue;
                 }
                 auto existing = cache.find(*config);
                 if (existing == cache.end())
+                {
                     existing = cache.emplace(*config, load_config(*config)).first;
+                }
                 input.settings = existing->second;
                 input.config_source = cstyle::cli::utf8_path(*config);
             }
@@ -642,28 +787,46 @@ std::string_view status_name(OutcomeStatus status)
 std::string_view diagnostic_code(std::string_view message, OutcomeStatus status)
 {
     if (status == OutcomeStatus::changed)
+    {
         return "CSTYLE_FORMAT_DIFFERS";
+    }
     if (status == OutcomeStatus::failed)
     {
         if (message.find("merge conflict") != message.npos)
+        {
             return "CSTYLE_CONFLICT_ERROR";
+        }
         if (message.find("unknown extension") != message.npos)
+        {
             return "CSTYLE_EXTENSION_ERROR";
+        }
         return "CSTYLE_IO_ERROR";
     }
     if (message.find("invalid token") != message.npos || message.find("NUL byte") != message.npos
         || message.find("trigraphs") != message.npos || message.find("escaped newline") != message.npos)
+    {
         return "CSTYLE_LEX_ERROR";
+    }
     if (message.find("conditional ") != message.npos || message.find("directive") != message.npos)
+    {
         return "CSTYLE_PREPROCESSOR_SCOPE";
+    }
     if (message.find("cstyle:") != message.npos || message.find("excluded region") != message.npos)
+    {
         return "CSTYLE_EXCLUSION_ERROR";
+    }
     if (message.find("range") != message.npos)
+    {
         return "CSTYLE_RANGE_ERROR";
+    }
     if (message.find("line-dependent") != message.npos)
+    {
         return "CSTYLE_LINE_SENSITIVE";
+    }
     if (message.find("validation failed") != message.npos)
+    {
         return "CSTYLE_VALIDATION_FAILED";
+    }
     return "CSTYLE_SYNTAX_ERROR";
 }
 
@@ -729,7 +892,9 @@ std::string render_json_report(const RunSummary& summary)
     for (std::size_t i = 0; i < summary.ignored_paths.size(); ++i)
     {
         if (i > 0)
+        {
             out.push_back(',');
+        }
         out.append("\n    ");
         append_json_string(out, summary.ignored_paths[i]);
     }
@@ -738,7 +903,9 @@ std::string render_json_report(const RunSummary& summary)
     {
         const auto& f = summary.files[i];
         if (i > 0)
+        {
             out.push_back(',');
+        }
         out.append("\n    {\n      \"path\": ");
         append_json_string(out, f.path);
         out.append(",\n      \"language\": ");
@@ -752,7 +919,9 @@ std::string render_json_report(const RunSummary& summary)
         {
             const auto& diag = f.diagnostics[d];
             if (d > 0)
+            {
                 out.push_back(',');
+            }
             out.append("\n        {\"code\": ");
             append_json_string(out, diagnostic_code(diag.message, f.status));
             out.append(", \"line\": " + std::to_string(diag.line));
@@ -766,7 +935,9 @@ std::string render_json_report(const RunSummary& summary)
         {
             const auto& ex = f.explanations[e];
             if (e > 0)
+            {
                 out.push_back(',');
+            }
             out.append("\n        {\"line\": " + std::to_string(ex.line));
             out.append(", \"column\": " + std::to_string(ex.column));
             out.append(", \"rule\": ");
@@ -799,7 +970,8 @@ ProcessedSlot process_input(const Input& input, const Options& options, std::mut
     slot.outcome.config_source = input.config_source;
     std::ostringstream stdout_stream;
     std::ostringstream stderr_stream;
-    const auto finalize_streams = [&]() {
+    const auto finalize_streams = [&]()
+    {
         slot.stdout_bytes = stdout_stream.str();
         slot.stderr_bytes = stderr_stream.str();
     };
@@ -811,20 +983,28 @@ ProcessedSlot process_input(const Input& input, const Options& options, std::mut
             {
                 const auto original = cstyle::cli::read(std::cin);
                 if (mode == Mode::print)
+                {
                     stdout_stream << original;
+                }
             }
             finalize_streams();
             return slot;
         }
         if (options.verbose)
+        {
             stderr_stream << label << ": language=" << slot.outcome.language << " config=" << input.config_source
                 << '\n';
+        }
         std::unique_lock<std::mutex> write_lock;
         if (write_mutex)
+        {
             write_lock = std::unique_lock<std::mutex>(*write_mutex);
+        }
         if (!stdin_input && !input.staged_bytes && (cstyle::cli::symlink_in_path(input.path)
             || !fs::is_regular_file(input.path)))
+        {
             throw std::runtime_error("input is no longer a regular file");
+        }
         const auto timestamp = mode == Mode::write ? fs::last_write_time(input.path) : fs::file_time_type{};
         const auto original = input.staged_bytes ? *input.staged_bytes : (stdin_input ? cstyle::cli::read(std::cin) : cstyle::cli::read(
             input.path
@@ -840,19 +1020,31 @@ ProcessedSlot process_input(const Input& input, const Options& options, std::mut
         slot.outcome.diagnostics = result.diagnostics;
         slot.outcome.explanations = result.explanations;
         if (!quiet_stderr)
+        {
             for (const auto& entry : result.diagnostics)
+            {
                 stderr_stream << label << ':' << entry.line << ':' << entry.column << ": " << entry.message << '\n';
+            }
+        }
         if (options.explain && !options.report_json)
+        {
             for (const auto& ex : result.explanations)
+            {
                 stderr_stream << label << ':' << ex.line << ':' << ex.column << ": explain " << ex.rule << " ("
                     << ex.setting << ")\n";
+            }
+        }
         if (mode == Mode::print)
+        {
             stdout_stream << result.bytes;
+        }
         if (!result.safe())
         {
             slot.outcome.status = OutcomeStatus::refused;
             if (options.verbose && !result.diagnostics.empty())
+            {
                 stderr_stream << label << ": outcome=refused (" << result.diagnostics.front().message << ")\n";
+            }
             slot.exit_code = 3;
             finalize_streams();
             return slot;
@@ -861,7 +1053,9 @@ ProcessedSlot process_input(const Input& input, const Options& options, std::mut
         {
             slot.outcome.status = OutcomeStatus::clean;
             if (options.verbose)
+            {
                 stderr_stream << label << ": outcome=clean\n";
+            }
             finalize_streams();
             return slot;
         }
@@ -870,14 +1064,22 @@ ProcessedSlot process_input(const Input& input, const Options& options, std::mut
         {
             slot.outcome.diagnostics.push_back({0, 1, 1, "formatting differs"});
             if (!quiet_stderr)
+            {
                 stderr_stream << label << ": formatting differs\n";
+            }
         }
         if (options.verbose)
+        {
             stderr_stream << label << ": outcome=changed\n";
+        }
         if (mode == Mode::diff)
+        {
             cstyle::cli::diff(stdout_stream, label, original, result.bytes);
+        }
         if (mode == Mode::write)
+        {
             cstyle::cli::replace(input.path, original, result.bytes, timestamp);
+        }
         slot.exit_code = mode == Mode::check || mode == Mode::diff ? 1 : 0;
         finalize_streams();
         return slot;
@@ -887,7 +1089,9 @@ ProcessedSlot process_input(const Input& input, const Options& options, std::mut
         slot.outcome.status = OutcomeStatus::failed;
         slot.outcome.diagnostics.push_back({0, 1, 1, error.what()});
         if (!quiet_stderr)
+        {
             stderr_stream << label << ": " << error.what() << '\n';
+        }
         slot.exit_code = 3;
         finalize_streams();
         return slot;
@@ -913,13 +1117,19 @@ int main(int argc, char** argv)
     if (options.help || options.version || options.list_styles || options.mode == Mode::generate)
     {
         if (options.help)
+        {
             std::cout << usage;
+        }
         if (options.version)
+        {
             std::cout << "CStyle " CSTYLE_VERSION "\n";
+        }
         if (options.list_styles)
         {
             for (const auto name : cstyle::config::styles())
+            {
                 std::cout << name << '\n';
+            }
         }
         if (options.mode == Mode::generate)
         {
@@ -941,17 +1151,23 @@ int main(int argc, char** argv)
     const auto start_clock = std::chrono::steady_clock::now();
     auto discovery = discover(options);
     if (!apply_config(options, discovery))
+    {
         return 2;
+    }
     RunSummary summary;
     for (const auto& ig : discovery.ignored)
+    {
         summary.ignored_paths.push_back(cstyle::cli::utf8_path(ig));
+    }
     summary.ignored = summary.ignored_paths.size();
     if (options.verbose)
     {
         std::cerr << "discovery: selected=" << discovery.inputs.size() << " ignored=" << summary.ignored << " errors="
             << discovery.errors.size() << '\n';
         for (const auto& ig : summary.ignored_paths)
+        {
             std::cerr << "ignored: " << ig << '\n';
+        }
     }
     int status = discovery.failed ? 3 : 0;
     for (const auto& err : discovery.errors)
@@ -965,9 +1181,12 @@ int main(int argc, char** argv)
         summary.files.push_back(std::move(failed_outcome));
         ++summary.failed;
     }
-    const auto emit_slot = [&](std::size_t index, ProcessedSlot slot) {
+    const auto emit_slot = [&](std::size_t index, ProcessedSlot slot)
+    {
         if (!slot.stderr_bytes.empty())
+        {
             std::cerr << slot.stderr_bytes << std::flush;
+        }
         if (!slot.stdout_bytes.empty())
         {
             std::cout << slot.stdout_bytes << std::flush;
@@ -979,7 +1198,9 @@ int main(int argc, char** argv)
         }
         status = std::max(status, slot.exit_code);
         if (discovery.inputs[index].ignored)
+        {
             return;
+        }
         switch (slot.outcome.status)
         {
             case OutcomeStatus::clean:
@@ -996,14 +1217,18 @@ int main(int argc, char** argv)
                 break;
         }
         if (options.report_json)
+        {
             summary.files.push_back(std::move(slot.outcome));
+        }
     };
     const std::size_t input_count = discovery.inputs.size();
     const std::size_t workers = (options.stdin_input || input_count <= 1) ? 1 : std::min(options.jobs, input_count);
     if (workers <= 1)
     {
         for (std::size_t i = 0; i < input_count; ++i)
+        {
             emit_slot(i, process_input(discovery.inputs[i], options));
+        }
     }
     else
     {
@@ -1014,11 +1239,15 @@ int main(int argc, char** argv)
             for (std::size_t i = 0; i < input_count; ++i)
             {
                 if (discovery.inputs[i].ignored || discovery.inputs[i].stdin_input)
+                {
                     continue;
+                }
                 const auto key = cstyle::cli::canonical_path_key(discovery.inputs[i].path);
                 auto& ptr = write_mutex_map[key];
                 if (!ptr)
+                {
                     ptr = std::make_unique<std::mutex>();
+                }
                 write_mutexes[i] = ptr.get();
             }
         }
@@ -1030,19 +1259,25 @@ int main(int argc, char** argv)
         std::size_t next_dispatch = 0;
         std::size_t next_emit = 0;
         bool stop = false;
-        auto worker_fn = [&]() {
+        auto worker_fn = [&]()
+        {
             for (;;)
             {
                 std::size_t idx = 0;
                 {
                     std::unique_lock<std::mutex> lock(queue_mutex);
-                    cv_work.wait(lock, [&]() {
+                    cv_work.wait(lock, [&]()
+                    {
                         return stop || (next_dispatch < input_count && (next_dispatch - next_emit) < window);
                     });
                     if (stop)
+                    {
                         return;
+                    }
                     if (next_dispatch >= input_count || (next_dispatch - next_emit) >= window)
+                    {
                         continue;
+                    }
                     idx = next_dispatch++;
                 }
                 ProcessedSlot slot = process_input(discovery.inputs[idx], options, write_mutexes[idx]);
@@ -1056,13 +1291,16 @@ int main(int argc, char** argv)
         std::vector<std::thread> pool;
         pool.reserve(workers);
         for (std::size_t w = 0; w < workers; ++w)
+        {
             pool.emplace_back(worker_fn);
+        }
         while (next_emit < input_count)
         {
             ProcessedSlot slot;
             {
                 std::unique_lock<std::mutex> lock(queue_mutex);
-                cv_emit.wait(lock, [&]() {
+                cv_emit.wait(lock, [&]()
+                {
                     return ring[next_emit % window].has_value();
                 });
                 slot = std::move(*ring[next_emit % window]);
@@ -1078,11 +1316,14 @@ int main(int argc, char** argv)
         }
         cv_work.notify_all();
         for (auto& t : pool)
+        {
             t.join();
+        }
     }
     summary.processed = summary.clean + summary.changed + summary.refused + summary.failed;
     summary.discovered = summary.processed + summary.ignored;
-    std::sort(summary.files.begin(), summary.files.end(), [](const auto& a, const auto& b) {
+    std::sort(summary.files.begin(), summary.files.end(), [](const auto& a, const auto& b)
+    {
         return a.path < b.path;
     });
     summary.elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -1092,11 +1333,15 @@ int main(int argc, char** argv)
     {
         std::cout << render_json_report(summary) << std::flush;
         if (!std::cout)
+        {
             return 3;
+        }
     }
     if (options.stats)
+    {
         std::cerr << "stats: discovered=" << summary.discovered << " ignored=" << summary.ignored << " processed="
             << summary.processed << " clean=" << summary.clean << " changed=" << summary.changed << " refused="
             << summary.refused << " failed=" << summary.failed << " elapsed=" << summary.elapsed_ms << "ms\n";
+    }
     return status;
 }

@@ -27,7 +27,7 @@ if(CSTYLE_ENABLE_SANITIZERS)
     endif()
 endif()
 
-add_library(cstyle_core src/core/Lexer.cpp src/core/Formatter.cpp src/core/Layout.cpp)
+add_library(cstyle_core src/core/Lexer.cpp src/core/Formatter.cpp src/core/Layout.cpp src/core/CommentReflow.cpp)
 add_library(CStyle::cstyle_core ALIAS cstyle_core)
 target_include_directories(cstyle_core PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>

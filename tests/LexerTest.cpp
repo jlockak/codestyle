@@ -8,13 +8,17 @@ bool spans(std::string_view bytes, std::initializer_list<Kind> kinds, bool valid
 {
     const auto tokens = cstyle::detail::lex(bytes, cstyle::Language::cpp);
     if (tokens.size() != kinds.size())
+    {
         return false;
+    }
     auto expected = kinds.begin();
     std::size_t end = 0;
     for (const auto& token : tokens)
     {
         if (token.begin != end || token.end <= end || token.end > bytes.size() || token.kind != *expected++)
+        {
             return false;
+        }
         end = token.end;
     }
     const auto result = cstyle::round_trip(bytes, cstyle::Language::cpp);
@@ -52,7 +56,9 @@ int main()
             {identifier, whitespace, invalid, whitespace, invalid, whitespace, invalid},
             false
         ))
+    {
         return 0;
+    }
     std::cerr << "Lexer span or round-trip check failed\n";
     return 1;
 }

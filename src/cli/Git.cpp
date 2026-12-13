@@ -28,18 +28,24 @@ namespace
 std::wstring to_wide(std::string_view utf8)
 {
     if (utf8.empty())
+    {
         return {};
+    }
     const int needed = MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), nullptr, 0);
     std::wstring wide(needed > 0 ? static_cast<std::size_t>(needed) : 0, L'\0');
     if (needed > 0)
+    {
         MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), wide.data(), needed);
+    }
     return wide;
 }
 
 std::string quote_win_arg(std::string_view arg)
 {
     if (arg.empty())
+    {
         return "\"\"";
+    }
     bool needs_quotes = false;
     for (const char c : arg)
     {
@@ -50,13 +56,17 @@ std::string quote_win_arg(std::string_view arg)
         }
     }
     if (!needs_quotes)
+    {
         return std::string(arg);
+    }
     std::string out = "\"";
     std::size_t slashes = 0;
     for (const char c : arg)
     {
         if (c == '\\')
+        {
             ++slashes;
+        }
         else if (c == '"')
         {
             out.append(slashes * 2 + 1, '\\');
@@ -81,7 +91,9 @@ std::string drain_pipe(HANDLE handle)
     char buf[16384];
     DWORD bytes = 0;
     while (ReadFile(handle, buf, sizeof buf, &bytes, nullptr) && bytes > 0)
+    {
         out.append(buf, bytes);
+    }
     return out;
 }
 #else
@@ -93,11 +105,17 @@ std::string drain_fd(int fd)
     {
         const ssize_t n = ::read(fd, buf, sizeof buf);
         if (n > 0)
+        {
             out.append(buf, static_cast<std::size_t>(n));
+        }
         else if (n < 0 && errno == EINTR)
+        {
             continue;
+        }
         else
+        {
             break;
+        }
     }
     return out;
 }
@@ -106,7 +124,9 @@ std::string drain_fd(int fd)
 std::string trim_line(std::string value)
 {
     while (!value.empty() && (value.back() == '\n' || value.back() == '\r'))
+    {
         value.pop_back();
+    }
     return value;
 }
 
@@ -133,9 +153,13 @@ std::string repo_rel_dir(const fs::path& repo_root, const fs::path& dir)
     const auto rel = fs::absolute(dir).lexically_normal().lexically_relative(repo_root);
     auto u8 = utf8_path(rel);
     if (u8 == ".")
+    {
         return {};
+    }
     while (!u8.empty() && u8.back() == '/')
+    {
         u8.pop_back();
+    }
     return u8;
 }
 }
@@ -159,17 +183,29 @@ GitProcessResult run_git(const std::vector<std::string>& args)
         || !CreatePipe(&err_read, &err_write, &sa, 0))
     {
         if (in_read)
+        {
             CloseHandle(in_read);
+        }
         if (in_write)
+        {
             CloseHandle(in_write);
+        }
         if (out_read)
+        {
             CloseHandle(out_read);
+        }
         if (out_write)
+        {
             CloseHandle(out_write);
+        }
         if (err_read)
+        {
             CloseHandle(err_read);
+        }
         if (err_write)
+        {
             CloseHandle(err_write);
+        }
         return result;
     }
     SetHandleInformation(in_write, HANDLE_FLAG_INHERIT, 0);
@@ -209,15 +245,19 @@ GitProcessResult run_git(const std::vector<std::string>& args)
     if (!started)
     {
         if (GetLastError() == ERROR_FILE_NOT_FOUND)
+        {
             result.not_found = true;
+        }
         CloseHandle(out_read);
         CloseHandle(err_read);
         return result;
     }
-    std::thread out_thread([&]() {
+    std::thread out_thread([&]()
+    {
         result.stdout_bytes = drain_pipe(out_read);
     });
-    std::thread err_thread([&]() {
+    std::thread err_thread([&]()
+    {
         result.stderr_bytes = drain_pipe(err_read);
     });
     out_thread.join();
@@ -236,7 +276,9 @@ GitProcessResult run_git(const std::vector<std::string>& args)
     int err_pipe[2] = {-1, -1};
     int in_pipe[2] = {-1, -1};
     if (::pipe(out_pipe) != 0 || ::pipe(err_pipe) != 0 || ::pipe(in_pipe) != 0)
+    {
         return result;
+    }
     const pid_t pid = ::fork();
     if (pid < 0)
     {
@@ -264,7 +306,9 @@ GitProcessResult run_git(const std::vector<std::string>& args)
         argv.push_back(prog.data());
         std::vector<std::string> copy = args;
         for (auto& s : copy)
+        {
             argv.push_back(s.data());
+        }
         argv.push_back(nullptr);
         ::execvp("git", argv.data());
         ::_exit(errno == ENOENT ? 127 : 126);
@@ -273,10 +317,12 @@ GitProcessResult run_git(const std::vector<std::string>& args)
     ::close(in_pipe[1]);
     ::close(out_pipe[1]);
     ::close(err_pipe[1]);
-    std::thread out_thread([&]() {
+    std::thread out_thread([&]()
+    {
         result.stdout_bytes = drain_fd(out_pipe[0]);
     });
-    std::thread err_thread([&]() {
+    std::thread err_thread([&]()
+    {
         result.stderr_bytes = drain_fd(err_pipe[0]);
     });
     out_thread.join();
@@ -285,12 +331,16 @@ GitProcessResult run_git(const std::vector<std::string>& args)
     ::close(err_pipe[0]);
     int status = 0;
     while (::waitpid(pid, &status, 0) < 0 && errno == EINTR)
+    {
         continue;
+    }
     if (WIFEXITED(status))
     {
         result.exit_code = WEXITSTATUS(status);
         if (result.exit_code == 127)
+        {
             result.not_found = true;
+        }
     }
     return result;
 #endif
@@ -302,17 +352,25 @@ std::optional<std::string> read_git_index_blob(const fs::path& repo_root, std::s
     // Verify it is a regular blob in the index (mode 100644/100755, not symlink 120000 or submodule 160000).
     const auto stage = run_git({"-C", top, "ls-files", "--stage", "-z", "--", std::string(repo_rel_path)});
     if (stage.exit_code != 0 || stage.stdout_bytes.empty())
+    {
         return std::nullopt;
+    }
     const auto tab = stage.stdout_bytes.find('\t');
     const auto space = stage.stdout_bytes.find(' ');
     if (tab == std::string::npos || space == std::string::npos)
+    {
         return std::nullopt;
+    }
     const std::string_view mode(stage.stdout_bytes.data(), space);
     if (mode != "100644" && mode != "100755")
+    {
         return std::nullopt;
+    }
     const auto blob = run_git({"-C", top, "cat-file", "blob", ":" + std::string(repo_rel_path)});
     if (blob.exit_code != 0)
+    {
         return std::nullopt;
+    }
     return blob.stdout_bytes;
 }
 
@@ -367,7 +425,9 @@ GitSelection collect_git_paths(
     {
         const auto tab = field.find('\t');
         if (tab == field.npos)
+        {
             continue;
+        }
         const auto path_str = std::string(field.substr(tab + 1));
         if (conflicted.insert(path_str).second)
         {
@@ -379,7 +439,9 @@ GitSelection collect_git_paths(
     std::set<std::string> binary_paths;
     std::vector<std::string> numstat_args = {"-C", top, "diff"};
     if (staged)
+    {
         numstat_args.emplace_back("--cached");
+    }
     numstat_args.emplace_back("--numstat");
     numstat_args.emplace_back("-z");
     numstat_args.emplace_back("-M");
@@ -393,10 +455,14 @@ GitSelection collect_git_paths(
             const auto entry = fields[i];
             const auto tab1 = entry.find('\t');
             if (tab1 == entry.npos)
+            {
                 continue;
+            }
             const auto tab2 = entry.find('\t', tab1 + 1);
             if (tab2 == entry.npos)
+            {
                 continue;
+            }
             const auto added = entry.substr(0, tab1);
             const auto deleted = entry.substr(tab1 + 1, tab2 - (tab1 + 1));
             std::string_view target = entry.substr(tab2 + 1);
@@ -406,12 +472,16 @@ GitSelection collect_git_paths(
                 i += 2;
             }
             if (added == "-" && deleted == "-" && !target.empty())
+            {
                 binary_paths.emplace(target);
+            }
         }
     }
     std::vector<std::string> diff_args = {"-C", top, "diff"};
     if (staged)
+    {
         diff_args.emplace_back("--cached");
+    }
     diff_args.emplace_back("--raw");
     diff_args.emplace_back("-z");
     diff_args.emplace_back("-M");
@@ -426,7 +496,8 @@ GitSelection collect_git_paths(
     IgnoreMatcher::FileLoader index_ignore_loader;
     if (staged)
     {
-        index_ignore_loader = [&](const fs::path& dir)->std::optional<std::string> {
+        index_ignore_loader = [&](const fs::path& dir)->std::optional<std::string>
+        {
             const auto rel_dir = repo_rel_dir(selection.repo_root, dir);
             const std::string ignore_rel = rel_dir.empty() ? ".cstyleignore" : rel_dir + "/.cstyleignore";
             return read_git_index_blob(selection.repo_root, ignore_rel);
@@ -443,47 +514,65 @@ GitSelection collect_git_paths(
         const auto path1 = raw_fields[i + 1];
         i += 2;
         if (!header.starts_with(':'))
+        {
             continue;
+        }
         // :<old_mode> <new_mode> <old_sha> <new_sha> <status>
         const auto s1 = header.find(' ');
         const auto s2 = s1 == header.npos ? header.npos : header.find(' ', s1 + 1);
         const auto s3 = s2 == header.npos ? header.npos : header.find(' ', s2 + 1);
         const auto s4 = s3 == header.npos ? header.npos : header.find(' ', s3 + 1);
         if (s1 == header.npos || s2 == header.npos || s3 == header.npos || s4 == header.npos)
+        {
             continue;
+        }
         const auto new_mode = header.substr(s1 + 1, s2 - (s1 + 1));
         const auto status = header.substr(s4 + 1);
         std::string_view target = path1;
         if (!status.empty() && (status[0] == 'R' || status[0] == 'C'))
         {
             if (i >= raw_fields.size())
+            {
                 break;
+            }
             target = raw_fields[i++];
         }
         if (status.empty() || status[0] == 'D' || status[0] == 'U' || new_mode == "000000" || new_mode == "120000"
             || new_mode == "160000")
+        {
             continue;
+        }
         const std::string target_str(target);
         if (conflicted.count(target_str) || binary_paths.count(target_str))
+        {
             continue;
+        }
         const auto abs_path = (selection.repo_root / path_from_utf8(target_str)).lexically_normal();
         if (include_file && !include_file(abs_path, false))
+        {
             continue;
+        }
         if (!staged)
         {
             if (symlink_in_path(abs_path))
+            {
                 continue;
+            }
             std::error_code ec;
             const auto st = fs::symlink_status(abs_path, ec);
             if (ec || fs::is_symlink(st) || !fs::is_regular_file(st))
+            {
                 continue;
+            }
         }
         const auto key = canonical_path_key(abs_path);
         unique_discovered.try_emplace(key, abs_path);
         if (matcher.is_ignored(abs_path, false, selection.repo_root))
         {
             if (unique_selected.find(key) == unique_selected.end())
+            {
                 unique_ignored.try_emplace(key, abs_path);
+            }
             continue;
         }
         std::optional<std::string> blob;
@@ -491,15 +580,21 @@ GitSelection collect_git_paths(
         {
             blob = read_git_index_blob(selection.repo_root, target_str);
             if (!blob)
+            {
                 continue;
+            }
         }
         unique_selected.try_emplace(key, GitInput{selection.repo_root, target_str, abs_path, std::move(blob)});
     }
     selection.discovered_count = unique_discovered.size();
     for (auto& [key, item] : unique_selected)
+    {
         selection.selected.push_back(std::move(item));
+    }
     for (auto& [key, path] : unique_ignored)
+    {
         selection.ignored.push_back(std::move(path));
+    }
     return selection;
 }
 }

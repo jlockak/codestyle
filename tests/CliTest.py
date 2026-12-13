@@ -68,6 +68,17 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as directory:
                 assert run('--style', style, '--check', *args, data=direct, at=outside).returncode == 0
                 assert run('--config', config_copy, '--check', *args, data=direct, at=outside).returncode == 0
 
+        control = b'int f(int x){if(x) return 1; return 0;}'
+        allman = run('--style', 'allman', '--stdin', '--language', 'c', data=control, at=outside).stdout
+        jsf = run('--style', 'jsf', '--stdin', '--language', 'c', data=control, at=outside).stdout
+        assert b'    if (x)\n        return 1;\n' in allman
+        assert b'    if (x)\n    {\n        return 1;\n    }\n' in jsf
+
+        webkit = run('--style', 'webkit', '--stdin', '--language', 'cpp', at=outside,
+                     data=b'struct S{int x;}; int f(int x){if(x){return 1;} return 0;}').stdout
+        assert b'struct S {\n' in webkit
+        assert b'int f(int x)\n{\n    if (x) {\n' in webkit
+
     inherited = cwd / 'inherited.cstyle'
     expanded = cwd / 'expanded.cstyle'
     for base_name in ('compact', 'jsf', 'google'):

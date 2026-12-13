@@ -100,6 +100,7 @@ struct Settings
     bool compact_single_statement_functions = false;
     bool compact_empty_lambdas = false;
     bool compact_single_statement_lambdas = false;
+    bool insert_control_braces = false;
     bool align_assignments = false;
     bool align_declarations = false;
     bool align_trailing_comments = false;

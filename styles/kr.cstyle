@@ -18,6 +18,7 @@ compact_empty_functions = false
 compact_single_statement_functions = false
 compact_empty_lambdas = false
 compact_single_statement_lambdas = false
+insert_control_braces = false
 
 [indentation]
 namespaces = false
