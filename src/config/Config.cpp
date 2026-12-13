@@ -9,8 +9,7 @@ namespace cstyle::config
 {
 namespace
 {
-using Field = std::variant<unsigned Settings::
-    *, bool Settings::*, Wrap Settings::*, PreprocessorIndent Settings::*, PointerAlign Settings::*, ColonPlacement Settings::*>;
+using Field = std::variant<unsigned Settings::*, bool Settings::*, Wrap Settings::*, PreprocessorIndent Settings::*, PointerAlign Settings::*, ColonPlacement Settings::*, IncludeSort Settings::*>;
 struct Entry
 {
     std::string_view section;
@@ -83,13 +82,16 @@ constexpr std::array schema = {
     Entry{"preprocessor", "indent", &Settings::preprocessor_indent},
     Entry{"preprocessor", "indent_size", &Settings::preprocessor_indent_size},
     Entry{"comments", "reflow", &Settings::reflow_comments},
-    Entry{"comments", "join_paragraphs", &Settings::join_comment_paragraphs}
+    Entry{"comments", "join_paragraphs", &Settings::join_comment_paragraphs},
+    Entry{"includes", "sort", &Settings::sort_includes},
+    Entry{"includes", "group_angled", &Settings::group_includes_angled}
 };
 using namespace std::literals;
 constexpr std::array wrap_names = {"legacy"sv, "when_needed"sv, "always"sv};
 constexpr std::array preprocessor_indent_names = {"preserve"sv, "none"sv, "after_hash"sv, "before_hash"sv, "code"sv};
 constexpr std::array pointer_align_names = {"type"sv, "name"sv, "middle"sv};
 constexpr std::array colon_placement_names = {"after"sv, "before"sv};
+constexpr std::array include_sort_names = {"preserve"sv, "blocks"sv};
 constexpr std::array style_names = {
     "allman"sv,
     "kr"sv,
@@ -127,7 +129,7 @@ bool set_enum(std::string_view value, const std::array<std::string_view, N>& nam
 
 bool set(const Entry& entry, std::string_view value, Settings& target)
 {
-    if (const auto flag = std::get_if<bool Settings::*>(&entry.field))
+    if (const auto flag = std::get_if<bool Settings::*>(& entry.field))
     {
         if (value != entry.yes && value != entry.no)
             return false;
@@ -142,6 +144,8 @@ bool set(const Entry& entry, std::string_view value, Settings& target)
         return set_enum(value, pointer_align_names, target.**pa);
     if (const auto cp = std::get_if<ColonPlacement Settings::*>(&entry.field))
         return set_enum(value, colon_placement_names, target.**cp);
+    if (const auto inc = std::get_if<IncludeSort Settings::*>(&entry.field))
+        return set_enum(value, include_sort_names, target.**inc);
     unsigned number = 0;
     const auto end = value.data() + value.size();
     const auto parsed = std::from_chars(value.data(), end, number);
@@ -360,7 +364,7 @@ std::string generate(const Settings& settings)
         }
         result += entry.key;
         result += " = ";
-        if (const auto flag = std::get_if<bool Settings::*>(&entry.field))
+        if (const auto flag = std::get_if<bool Settings::*>(& entry.field))
             result += settings.**flag ? entry.yes : entry.no;
         else if (const auto wrap = std::get_if<Wrap Settings::*>(&entry.field))
             result += wrap_names[static_cast<std::size_t>(settings.**wrap)];
@@ -370,6 +374,8 @@ std::string generate(const Settings& settings)
             result += pointer_align_names[static_cast<std::size_t>(settings.**pa)];
         else if (const auto cp = std::get_if<ColonPlacement Settings::*>(&entry.field))
             result += colon_placement_names[static_cast<std::size_t>(settings.**cp)];
+        else if (const auto inc = std::get_if<IncludeSort Settings::*>(&entry.field))
+            result += include_sort_names[static_cast<std::size_t>(settings.**inc)];
         else
             result += std::to_string(settings.*std::get<unsigned Settings::*>(entry.field));
         result += '\n';

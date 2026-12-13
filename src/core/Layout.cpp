@@ -62,6 +62,7 @@ struct Part
     bool unbraced = false;
     bool cast = false;
     bool linkage_token = false;
+    bool macro_wrapper = false;
     bool ternary_operator = false;
     bool inheritance_colon = false;
     bool compact_brace = false;
@@ -178,8 +179,23 @@ struct Layout
     std::size_t first_off = missing;
     std::vector<std::size_t> frozen_stack;
     std::vector<std::string> macros;
+    std::vector<std::string> stmt_macros;
     std::vector<std::string_view> type_names;
     bool line_sensitive = false;
+    bool trace = false;
+    mutable std::vector<Explanation> explanations;
+    void explain_at(std::size_t offset, std::string_view rule, std::string_view setting) const
+    {
+        if (!trace)
+            return;
+        const auto pos = detail::diagnostic(source, std::min(offset, source.size()), "");
+        for (const auto& existing : explanations)
+            if (existing.line == pos.line && existing.column == pos.column && existing.rule == rule && existing.setting
+                == setting)
+                return;
+        explanations.push_back({pos.line, pos.column, std::string(rule), std::string(setting)});
+    }
+
     Result fail(std::size_t offset, std::string message) const
     {
         return {std::string(source), {detail::diagnostic(source, offset, std::move(message))}};
@@ -205,11 +221,13 @@ struct Layout
 
     std::size_t previous_code(std::size_t index) const
     {
+        if (index > parts.size())
+            return missing;
         while (index > 0)
         {
             --index;
-            if (!parts[index].linkage_token && !comment(parts[index]) && parts[index].token.kind != Kind::directive
-                && parts[index].token.kind != Kind::bom)
+            if (!parts[index].linkage_token && !parts[index].macro_wrapper && !comment(parts[index])
+                && parts[index].token.kind != Kind::directive && parts[index].token.kind != Kind::bom)
                 return index;
         }
         return missing;
@@ -311,7 +329,7 @@ struct Layout
                     continue;
                 }
                 const auto before = text(previous_code(capture));
-                if (one_of(before, {"=", "(", "return", ",", "{", ";", ""}))
+                if (one_of(before, {"=", "(", "return", ",", "{", ";", "", "&&", "||", "?", ":", "!"}))
                     return Scope::lambda;
             }
             if (one_of(value, {"return", "co_return", "?"}) || (value == "throw" && !parameters))
@@ -413,9 +431,21 @@ struct Layout
             {
                 if (!state.saw_else && state.incoming != stack)
                     return false;
-                // Multiple branch closers for a single opener cannot share its match index.
                 if (state.incoming != stack)
-                    return false;
+                {
+                    if (!state.saw_else || state.outgoing != stack || stack.size() >= state.incoming.size())
+                        return false;
+                    for (std::size_t k = 0; k < stack.size(); ++k)
+                        if (stack[k] != state.incoming[k])
+                            return false;
+                    for (std::size_t k = stack.size(); k < state.incoming.size(); ++k)
+                    {
+                        const auto opener = text(state.incoming[k]);
+                        if (!one_of(opener, {"(", "["}))
+                            return false;
+                        parts[state.incoming[k]].frozen = true;
+                    }
+                }
                 branches.pop_back();
             }
             else
@@ -497,9 +527,232 @@ struct Layout
         }
     }
 
+    static std::optional<std::string> paired_end_name(std::string_view name)
+    {
+        if (name.empty())
+            return {};
+        bool has_upper = false;
+        for (const char c : name)
+        {
+            if (c >= 'A' && c <= 'Z')
+                has_upper = true;
+            else if (!(c >= '0' && c <= '9') && c != '_')
+                return {};
+        }
+        if (!has_upper)
+            return {};
+        constexpr std::array pairs = {
+            std::pair{"BEGIN"sv, "END"sv},
+            std::pair{"ENTER"sv, "EXIT"sv},
+            std::pair{"OPEN"sv, "CLOSE"sv},
+        };
+        for (const auto& [from, to] : pairs)
+        {
+            for (std::size_t pos = 0;(pos = name.find(from, pos)) != name.npos; pos += from.size())
+            {
+                const bool left_ok = pos == 0 || name[pos - 1] == '_';
+                const std::size_t after = pos + from.size();
+                const bool right_ok = after == name.size() || name[after] == '_';
+                if (left_ok && right_ok)
+                {
+                    std::string result(name.substr(0, pos));
+                    result.append(to);
+                    result.append(name.substr(after));
+                    return result;
+                }
+            }
+        }
+        return {};
+    }
+
+    static bool stmt_macro_definition(const std::vector<std::string_view>& words)
+    {
+        if (words.size() < 3)
+            return false;
+        if (words.back() == ";")
+            return true;
+        if (words.back() != "}" || words[2] != "(")
+            return false;
+        std::size_t idx = 2;
+        unsigned paren_depth = 0;
+        for (; idx < words.size(); ++idx)
+        {
+            if (words[idx] == "(")
+                ++paren_depth;
+            else if (words[idx] == ")" && --paren_depth == 0)
+            {
+                ++idx;
+                break;
+            }
+        }
+        if (paren_depth != 0)
+            return false;
+        int brace_depth = 0;
+        bool saw_brace = false;
+        for (; idx < words.size(); ++idx)
+        {
+            if (words[idx] == "{")
+            {
+                ++brace_depth;
+                saw_brace = true;
+            }
+            else if (words[idx] == "}")
+            {
+                if (--brace_depth < 0)
+                    return false;
+            }
+        }
+        return saw_brace && brace_depth == 0;
+    }
+
+    void collect_macros()
+    {
+        for (const auto& part : parts)
+        {
+            if (part.token.kind != Kind::directive)
+                continue;
+            const auto body = directive_body(part.text);
+            const auto words = directive_words(body, language);
+            if (words.size() >= 2 && words.front() == "define")
+            {
+                macros.emplace_back(words[1]);
+                if (stmt_macro_definition(words))
+                    stmt_macros.emplace_back(words[1]);
+            }
+        }
+    }
+
+    void mark_paired_macros()
+    {
+        struct OpenMacro
+        {
+            std::size_t index;
+            std::string expected_end;
+            std::vector<std::size_t> branch_path;
+            std::vector<std::string_view> delim_stack;
+        };
+        std::vector<OpenMacro> openings;
+        auto is_open_macro = [&](std::size_t idx) {
+            return std::any_of(openings.begin(), openings.end(), [&](const OpenMacro& item) {
+                return item.index == idx;
+            });
+        };
+        auto next_non_trivia = [&](std::size_t idx) {
+            while (idx < parts.size() && (comment(parts[idx]) || parts[idx].token.kind == Kind::directive
+                || parts[idx].token.kind == Kind::bom))
+                ++idx;
+            return idx;
+        };
+        auto prev_non_trivia = [&](std::size_t idx) {
+            while (idx > 0)
+            {
+                --idx;
+                if (!comment(parts[idx]) && parts[idx].token.kind != Kind::directive && parts[idx].token.kind
+                    != Kind::bom && !parts[idx].linkage_token && !parts[idx].macro_wrapper && !is_open_macro(idx))
+                    return idx;
+            }
+            return missing;
+        };
+        auto ends_stmt_macro_call = [&](std::size_t close_paren) {
+            unsigned paren_depth = 1;
+            auto j = close_paren;
+            while (paren_depth > 0 && (j = prev_non_trivia(j)) != missing)
+            {
+                if (text(j) == ")")
+                    ++paren_depth;
+                else if (text(j) == "(")
+                    --paren_depth;
+            }
+            if (j == missing || paren_depth != 0)
+                return false;
+            const auto name = prev_non_trivia(j);
+            return name != missing && std::find(stmt_macros.begin(), stmt_macros.end(), text(name))
+                != stmt_macros.end();
+        };
+        auto boundary_macro = [&](std::size_t i) {
+            if (parts[i].token.kind != Kind::identifier || parts[i].linkage_token)
+                return false;
+            const auto prev = prev_non_trivia(i);
+            if (prev != missing && !one_of(text(prev), {";", "{", "}"}) && !(text(prev) == ")"
+                && ends_stmt_macro_call(prev)))
+                return false;
+            const auto next = next_non_trivia(i + 1);
+            if (next < parts.size() && !one_of(text(next), {";", "{", "}", "namespace", "class", "struct", "union",
+                "enum", "template", "using", "typedef", "extern", "inline", "static", "constexpr", "consteval",
+                "virtual", "friend", "public", "private", "protected"}) && parts[next].token.kind != Kind::identifier)
+                return false;
+            return !one_of(text(next), {"(", "[", "=", ",", ".", "->", "::", "<", ">"});
+        };
+        struct MacroBranch
+        {
+            std::vector<std::string_view> delims;
+        };
+        std::vector<MacroBranch> macro_branches;
+        std::vector<std::size_t> branch_path;
+        std::vector<std::string_view> delim_stack;
+        for (std::size_t i = 0; i < parts.size(); ++i)
+        {
+            if (parts[i].linkage_token)
+                continue;
+            if (parts[i].token.kind == Kind::directive)
+            {
+                const auto body = directive_body(text(i));
+                const auto words = directive_words(body, language);
+                const auto word = words.empty() ? ""sv : words.front();
+                if (one_of(word, {"if", "ifdef", "ifndef"}))
+                {
+                    macro_branches.push_back({delim_stack});
+                    branch_path.push_back(i);
+                }
+                else if (!macro_branches.empty() && one_of(word, {"else", "elif"}))
+                {
+                    delim_stack = macro_branches.back().delims;
+                    branch_path.back() = i;
+                }
+                else if (!macro_branches.empty() && word == "endif")
+                {
+                    macro_branches.pop_back();
+                    branch_path.pop_back();
+                }
+                continue;
+            }
+            const auto current = text(i);
+            if (one_of(current, {"(", "[", "{"}))
+            {
+                delim_stack.push_back(current);
+                continue;
+            }
+            if (one_of(current, {")", "]", "}"}))
+            {
+                if (!delim_stack.empty())
+                    delim_stack.pop_back();
+                continue;
+            }
+            const bool inside_paren = std::any_of(delim_stack.begin(), delim_stack.end(), [](std::string_view d) {
+                return d == "(" || d == "[";
+            });
+            if (inside_paren || !boundary_macro(i))
+                continue;
+            if (auto expected = paired_end_name(current))
+            {
+                openings.push_back({i, std::move(*expected), branch_path, delim_stack});
+                continue;
+            }
+            if (!openings.empty() && current == openings.back().expected_end && openings.back().branch_path
+                == branch_path && openings.back().delim_stack == delim_stack)
+            {
+                parts[openings.back().index].macro_wrapper = true;
+                parts[i].macro_wrapper = true;
+                openings.pop_back();
+            }
+        }
+    }
+
     std::string_view annotate()
     {
         mark_linkage_wrappers();
+        collect_macros();
+        mark_paired_macros();
         std::vector<std::size_t> stack;
         std::vector<Branch> branches;
         const auto problem = [&](std::string_view message, std::size_t i) {
@@ -567,10 +820,8 @@ struct Layout
                     part.indent = depth;
                 if (word == "line" || (!word.empty() && word.front() >= '0' && word.front() <= '9')
                     || current.find("__LINE__") != current.npos || body.find("__LINE__") != body.npos
-                    || body.find("__builtin_LINE") != body.npos || word == "include_next")
+                    || body.find("__builtin_LINE") != body.npos)
                     line_sensitive = true;
-                if (word == "define" && words.size() >= 2)
-                    macros.emplace_back(words[1]);
                 continue;
             }
             if (current == "__LINE__" || current == "__builtin_LINE")
@@ -609,8 +860,13 @@ struct Layout
                     if (parts[start].active_case && settings.indent_case_contents)
                         --depth;
                     part.indent = depth;
+                    const bool macro_stmt = previous == ")" && parts[prior].match != missing && [&]() {
+                        const auto name = previous_code(parts[prior].match);
+                        return name != missing && std::find(stmt_macros.begin(), stmt_macros.end(), text(name))
+                            != stmt_macros.end();
+                    }();
                     if (block(part.scope) && part.scope != Scope::enumeration && prior > start && prior != missing
-                        && (!one_of(previous, {";", "{", "}"}) || (previous == "}" && parts[prior].scope
+                        && !macro_stmt && (!one_of(previous, {";", "{", "}"}) || (previous == "}" && parts[prior].scope
                         == Scope::initializer)))
                         return problem("incomplete statement before closing brace", i);
                 }
@@ -663,9 +919,31 @@ struct Layout
             return problem("incomplete statement at end of file", last);
         mark_definitions();
         for (std::size_t i = 0; i + 1 < parts.size(); ++i)
-            if (one_of(text(i), {"class", "struct", "union", "enum"}) && parts[i + 1].token.kind == Kind::identifier)
-            type_names.push_back(text(i + 1));
+        {
+            if (one_of(text(i), {"class", "struct", "union", "enum", "typename"})
+                && parts[i + 1].token.kind == Kind::identifier)
+                type_names.push_back(text(i + 1));
+            else if (language == Language::cpp && i + 2 < parts.size() && text(i) == "using" && parts[i + 1].token.kind
+                == Kind::identifier && text(i + 2) == "=")
+                type_names.push_back(text(i + 1));
+        }
         mark_angles();
+        for (std::size_t i = 1; i < parts.size(); ++i)
+        {
+            if (text(i - 1) != "template" || !parts[i].angle || parts[i].angle_close == missing)
+                continue;
+            const auto close = parts[i].angle_close;
+            for (auto j = i + 1; j < close; ++j)
+            {
+                if (parts[j].angle_close != missing)
+                    j = parts[j].angle_close;
+                else if (one_of(text(j), {"(", "[", "{"}) && parts[j].match != missing)
+                    j = parts[j].match;
+                else if (parts[j].token.kind == Kind::identifier && one_of(text(j + 1), {",", ">", ">>", "="})
+                    && parts[j - 1].token.kind == Kind::identifier)
+                    type_names.push_back(text(j));
+            }
+        }
         mark_unbraced();
         mark_roles();
         for (std::size_t i = 0; i < parts.size(); ++i)
@@ -811,8 +1089,12 @@ struct Layout
             }
             else if (type_word(current) || current == "::")
                 type_evidence = true;
-            else if (one_of(current, {";", "{", "}", ")", "]", "&&", "||", "?", ":"}) || parts[j].token.kind
-                == Kind::directive)
+            else if (current == "&&" && j + 1 < parts.size()
+                && one_of(text(j + 1), {",", ">", ">>", ")", "const", "volatile", "..."}))
+                type_evidence = true;
+            else if (parts[j].token.kind == Kind::directive || comment(parts[j]))
+                continue;
+            else if (one_of(current, {";", "{", "}", ")", "]", "&&", "||", "?", ":"}))
                 return false;
         }
         return false;
@@ -824,12 +1106,13 @@ struct Layout
             return;
         for (std::size_t start = 0; start < parts.size(); ++start)
         {
-            if (!template_candidate(start))
+            if (parts[start].angle || !template_candidate(start))
                 continue;
             std::vector<std::size_t> angles{start};
             std::vector<std::size_t> openings{start};
             std::vector<std::pair<std::size_t, std::size_t>> matches;
             unsigned depth = 1;
+            bool jumped_group = false;
             for (auto j = start + 1; j < parts.size(); ++j)
             {
                 const auto current = text(j);
@@ -862,13 +1145,19 @@ struct Layout
                         for (const auto& [open, close] : matches)
                             parts[open].angle_close = close;
                         parts[j].template_head = text(start - 1) == "template";
-                        start = j;
+                        if (!jumped_group)
+                            start = j;
                         break;
                     }
                 }
                 else if (one_of(current, {"(", "["}) && parts[j].match != missing)
+                {
+                    jumped_group = true;
                     j = parts[j].match;
-                else if (one_of(current, {";", "{", "}", ")", "]"}) || parts[j].token.kind == Kind::directive)
+                }
+                else if (parts[j].token.kind == Kind::directive || comment(parts[j]))
+                    continue;
+                else if (one_of(current, {";", "{", "}", ")", "]"}))
                     break;
             }
         }
@@ -1008,10 +1297,13 @@ struct Layout
         for (std::size_t i = 0; i < parts.size(); ++i)
         {
             auto& part = parts[i];
+            if (part.token.kind == Kind::directive || comment(part) || part.token.kind == Kind::bom)
+                continue;
             const auto current = part.text;
-            const auto previous = text(i - 1);
+            const auto prev_idx = previous_code(i);
+            const auto previous = text(prev_idx);
             if (((type_word(current) || std::find(type_names.begin(), type_names.end(), current) != type_names.end())
-                && (type_word(previous) || previous.empty() || one_of(previous, {"(", ",", "{", "}", ";"})))
+                && (type_word(previous) || previous.empty() || one_of(previous, {"(", ",", "{", "}", ";", "=", "<"})))
                 || (one_of(current, {"const", "volatile"}) && previous != ")"))
                 declaration = true;
             if (one_of(current, {"=", ";", "{", "}", "return", ")", "?", ":"}))
@@ -1068,12 +1360,13 @@ struct Layout
                 }
             ))
                 continue;
-            const auto prior_role = i == 0 ? Role::ordinary : parts[i - 1].role;
-            const bool expects_operand = i == 0 || prior_role == Role::prefix || prior_role == Role::binary
+            const auto prior_role = prev_idx == missing ? Role::ordinary : parts[prev_idx].role;
+            const bool expects_operand = prev_idx == missing || prior_role == Role::prefix || prior_role
+                == Role::binary
                 || one_of(
                     previous,
                     {"(", "[", "{", "}", ";", ",", "return", "throw", "case", "co_return", ".*", "->*", "else", "do"}
-                ) || (previous == ")" && control(text(previous_code(parts[i - 1].match))));
+                ) || (previous == ")" && control(text(previous_code(parts[prev_idx].match))));
             if (current == "++" || current == "--")
                 part.role = expects_operand ? Role::prefix : Role::postfix;
             else if (current == "!" || current == "~" || (expects_operand && one_of(current, {"+", "-", "*", "&"})))
@@ -1162,6 +1455,8 @@ struct Layout
         const auto b = text(i);
         const auto& left = parts[i - 1];
         const auto& right = parts[i];
+        if (left.macro_wrapper || right.macro_wrapper)
+            return true;
         if (right.unbraced)
             return true;
         if (a == "}" && block(left.scope) && ((b == "else" && !settings.else_own_line) || (b == "catch"
@@ -1921,6 +2216,187 @@ struct Layout
         return column + flat.after[last] - flat.before[open] > settings.max_line_length;
     }
 
+    static std::string_view list_setting_name(ListKind kind)
+    {
+        switch (kind)
+        {
+            case ListKind::template_parameters:
+                return "wrapping.template_parameters";
+            case ListKind::template_arguments:
+                return "wrapping.template_arguments";
+            case ListKind::function_parameters:
+                return "wrapping.function_parameters";
+            case ListKind::call_arguments:
+                return "wrapping.call_arguments";
+            case ListKind::constructor_initializers:
+                return "wrapping.constructor_initializers";
+            case ListKind::base_classes:
+                return "wrapping.base_classes";
+            case ListKind::braced_initializers:
+                return "wrapping.braced_initializers";
+            case ListKind::enum_members:
+                return "wrapping.enum_members_one_per_line";
+        }
+        return "untraced";
+    }
+
+    std::pair<std::string_view, std::string_view> explain_spacing(std::size_t index) const
+    {
+        const auto& left = parts[index - 1];
+        const auto& right = parts[index];
+        const auto a = left.text;
+        const auto b = right.text;
+        if (b == "{" && right.scope == Scope::lambda)
+            return {"brace_placement", "braces.lambdas"};
+        if (right.angle && b == "<")
+            return {"spacing", a == "template" ? "spacing.after_template_keyword" : "spacing.before_template_brackets"};
+        if ((left.angle && a == "<") || right.angle)
+            return {"spacing", "spacing.inside_angles"};
+        if ((a == "{" && left.scope == Scope::initializer) || (b == "}" && right.scope == Scope::initializer))
+            return {"spacing", "spacing.inside_braced_initializers"};
+        if (b == "]" || a == "[")
+            return {"spacing", "spacing.inside_brackets"};
+        if (a == "(" || b == ")")
+            return {"spacing", "spacing.inside_parens"};
+        if (a == ",")
+            return {"spacing", "spacing.after_comma"};
+        if (left.role == Role::declarator || right.role == Role::declarator)
+        {
+            const bool is_ptr = left.role == Role::declarator ? (a == "*") : (b == "*");
+            return {"declarations", is_ptr ? "declarations.pointer_alignment" : "declarations.reference_alignment"};
+        }
+        if (b == ":" && right.inheritance_colon)
+            return {"spacing", "spacing.before_inheritance_colon"};
+        if (left.role == Role::binary || right.role == Role::binary)
+            return {"spacing", "spacing.binary_operators"};
+        if (left.cast)
+            return {"spacing", "spacing.after_cast"};
+        if (left.role == Role::prefix)
+            return {"spacing", "spacing.after_unary_operators"};
+        if (b == "(")
+            return {"spacing", control(a) ? "spacing.before_control_parens" : "spacing.before_function_parens"};
+        return {"spacing", "spacing.tokens"};
+    }
+
+    std::string_view brace_setting(std::size_t index) const
+    {
+        const auto& left = parts[index - 1];
+        const auto& right = parts[index];
+        if (left.text == "}" && right.text == "else")
+            return "braces.else";
+        if (left.text == "}" && right.text == "catch")
+            return "braces.catch";
+        if (right.compact_brace || left.compact_brace)
+            return left.scope == Scope::lambda || right.scope
+                == Scope::lambda ? "braces.compact_empty_lambdas" : "braces.compact_empty_functions";
+        switch (right.scope == Scope::none ? left.scope : right.scope)
+        {
+            case Scope::function:
+                return "braces.functions";
+            case Scope::type:
+            case Scope::enumeration:
+                return "braces.types";
+            case Scope::namespc:
+                return "braces.namespaces";
+            case Scope::lambda:
+                return "braces.lambdas";
+            case Scope::initializer:
+                return "braces.initializers";
+            default:
+                return "braces.controls";
+        }
+    }
+
+    void explain_gap_edit(
+        std::size_t i,
+        bool wrapped_boundary,
+        const List* wrapped_group,
+        bool wrapped_close,
+        bool colon_before,
+        bool expr_break,
+        unsigned lines,
+        bool space,
+        std::string_view emitted
+    ) const
+    {
+        if (!trace || i >= parts.size())
+            return;
+        const auto orig = gap(i);
+        if (emitted == orig)
+            return;
+        const auto offset = parts[i].token.begin;
+        if (colon_before)
+        {
+            explain_at(offset, "list_wrapping", "wrapping.constructor_initializer_colon");
+            return;
+        }
+        if (wrapped_boundary)
+        {
+            if (wrapped_close)
+                explain_at(offset, "list_wrapping", "wrapping.closing_delimiters");
+            else if (wrapped_group)
+                explain_at(offset, "list_wrapping", list_setting_name(wrapped_group->kind));
+            else
+                explain_at(offset, "list_wrapping", "general.max_line_length");
+            return;
+        }
+        if (expr_break)
+        {
+            const auto v = text(i);
+            const auto setting = (v == "?" || v == ":") ? "wrapping.ternary_operators" : ((v == "." || v
+                == "->") ? "wrapping.call_chains" : "wrapping.boolean_operators");
+            explain_at(offset, "expression_wrapping", setting);
+            return;
+        }
+        if (i > 0)
+        {
+            const auto a = text(i - 1);
+            const auto b = text(i);
+            if (b == "{" || (a == "}" && (b == "else" || b == "catch")) || parts[i].compact_brace || parts[i
+                - 1].compact_brace)
+            {
+                explain_at(offset, "brace_placement", brace_setting(i));
+                return;
+            }
+        }
+        if (lines > 1)
+        {
+            explain_at(offset, "blank_lines", "general.between_functions");
+            return;
+        }
+        const bool had_line = has_line(orig);
+        if (lines == 1 && !had_line)
+        {
+            explain_at(offset, "line_break", "general.indent_size");
+            return;
+        }
+        if (lines == 1 && had_line)
+        {
+            explain_at(offset, "indentation", "general.indent_size");
+            return;
+        }
+        if (lines == 0 && had_line)
+        {
+            if (space && i > 0)
+            {
+                const auto [rule, setting] = explain_spacing(i);
+                explain_at(offset, rule, setting);
+            }
+            else
+            {
+                explain_at(offset, "line_join", "general.max_line_length");
+            }
+            return;
+        }
+        if (i > 0)
+        {
+            const auto [rule, setting] = explain_spacing(i);
+            explain_at(offset, rule, setting);
+            return;
+        }
+        explain_at(offset, "untraced", "untraced");
+    }
+
     std::string render() const
     {
         const auto eol = settings.crlf ? "\r\n"sv : "\n"sv;
@@ -1946,6 +2422,9 @@ struct Layout
             auto target = flat.boundary[i];
             auto width = indent_width(right);
             bool wrapped_boundary = false;
+            const List* wrapped_group = nullptr;
+            bool wrapped_close = false;
+            bool expr_break = false;
             if (!lists.empty())
             {
                 auto& active = lists.back();
@@ -1958,6 +2437,8 @@ struct Layout
                         target.lines = 1;
                     width = active.base;
                     wrapped_boundary = true;
+                    wrapped_group = group ? &*group : nullptr;
+                    wrapped_close = true;
                     lists.pop_back();
                 }
                 else if (group ? (active.next_item < group->item_starts.size() && i
@@ -1968,6 +2449,7 @@ struct Layout
                     target.lines = 1;
                     width = active.base + settings.continuation;
                     wrapped_boundary = true;
+                    wrapped_group = group ? &*group : nullptr;
                 }
             }
             const auto& group = classified_lists[i];
@@ -1987,6 +2469,7 @@ struct Layout
                 width = line_indent + settings.continuation;
                 colon_before = true;
             }
+            const auto gap_start = output.size();
             if (target.preserve)
             {
                 const auto original = gap(i);
@@ -2033,6 +2516,7 @@ struct Layout
                         + target.space + chunk >= settings.max_line_length || next == end)))
                     {
                         target.lines = 1;
+                        expr_break = true;
                         const auto statement = indent_width(right);
                         width = std::max(
                             statement,
@@ -2055,6 +2539,18 @@ struct Layout
                     ++column;
                 }
             }
+            if (trace && !target.preserve)
+                explain_gap_edit(
+                    i,
+                    wrapped_boundary,
+                    wrapped_group,
+                    wrapped_close,
+                    colon_before,
+                    expr_break,
+                    target.lines,
+                    target.space,
+                    std::string_view(output).substr(gap_start)
+                );
             if (!target.preserve && group && all_in_range(i, group->close))
             {
                 if (colon_before)
@@ -2077,6 +2573,8 @@ struct Layout
             if (right.token.kind == Kind::directive)
             {
                 const auto text_out = format_directive(right);
+                if (trace && text_out != right.text)
+                    explain_at(right.token.begin, "preprocessor_indent", "preprocessor.indent");
                 output += text_out;
                 update_column(text_out);
             }
@@ -2091,7 +2589,11 @@ struct Layout
             == Kind::directive || parts.back().token.kind == Kind::line_comment))
             output += gap(parts.size());
         else if (settings.final_newline)
+        {
+            if (trace && gap(parts.size()) != eol)
+                explain_at(parts.empty() ? 0 : parts.back().token.end, "final_newline", "general.final_newline");
             output += eol;
+        }
         return output;
     }
     enum class Alignment
@@ -2222,11 +2724,14 @@ struct Layout
             std::size_t offset;
             std::size_t column;
             std::size_t width;
+            std::size_t part_index;
         };
         std::vector<Candidate> group;
         std::vector<std::pair<std::size_t, std::size_t>> edits;
         std::size_t previous_parent = missing;
         std::size_t previous_indent = 0;
+        const auto align_setting = alignment == Alignment::assignment ? "alignment.assignments"sv : (alignment
+            == Alignment::declaration ? "alignment.declarations"sv : "alignment.trailing_comments"sv);
         const auto flush = [&]() {
             std::size_t target = 0;
             for (const auto& candidate : group)
@@ -2237,7 +2742,10 @@ struct Layout
             {
                 for (const auto& candidate : group)
                     if (target > candidate.column)
+                    {
                         edits.emplace_back(candidate.offset, target - candidate.column);
+                        explain_at(parts[candidate.part_index].token.begin, "alignment", align_setting);
+                    }
             }
             group.clear();
         };
@@ -2258,7 +2766,7 @@ struct Layout
             const auto offset = tokens[candidate].begin;
             const auto column = columns(bytes.substr(starts[row], offset - starts[row]));
             const auto width = columns(bytes.substr(starts[row], tokens[line.last].end - starts[row]));
-            group.push_back({offset, column, width});
+            group.push_back({offset, column, width, candidate});
             previous_parent = parent;
             previous_indent = indent;
         }
@@ -2747,7 +3255,15 @@ struct Layout
                 const auto row = line_at(starts, tokens[i].begin);
                 const auto indent_bytes = bytes.substr(starts[row], tokens[i].begin - starts[row]);
                 if (auto updated = reflow_block_comment(raw, indent_bytes, eol))
+                {
+                    if (indexed && *updated != raw)
+                        explain_at(
+                            parts[i].token.begin,
+                            "comment_reflow",
+                            settings.join_comment_paragraphs ? "comments.join_paragraphs" : "comments.reflow"
+                        );
                     edits.push_back({tokens[i].begin, tokens[i].end, std::move(*updated)});
+                }
                 ++i;
                 continue;
             }
@@ -2775,7 +3291,15 @@ struct Layout
                     ++j;
                 }
                 if (auto updated = reflow_line_comment_run(bytes, tokens, starts, i, j, indent_bytes, delim, eol))
+                {
+                    if (indexed && *updated != bytes.substr(tokens[i].begin, tokens[j - 1].end - tokens[i].begin))
+                        explain_at(
+                            parts[i].token.begin,
+                            "comment_reflow",
+                            settings.join_comment_paragraphs ? "comments.join_paragraphs" : "comments.reflow"
+                        );
                     edits.push_back({tokens[i].begin, tokens[j - 1].end, std::move(*updated)});
+                }
                 i = j;
                 continue;
             }
@@ -2832,6 +3356,216 @@ struct Layout
         return true;
     }
 
+    static bool parse_include_directive(std::string_view raw, Language language, std::string& header, bool& angled)
+    {
+        if (raw.find("\\\n") != raw.npos || raw.find("\\\r") != raw.npos)
+            return false;
+        const auto body = directive_body(raw);
+        const auto words = directive_words(body, language);
+        if (words.empty() || words.front() != "include")
+            return false;
+        const auto kw = body.find("include");
+        if (kw == body.npos)
+            return false;
+        std::size_t pos = kw + 7;
+        while (pos < body.size() && is_horiz(body[pos]))
+            ++pos;
+        if (pos >= body.size())
+            return false;
+        if (body[pos] == '"')
+        {
+            const auto close = body.find('"', pos + 1);
+            if (close == body.npos)
+                return false;
+            angled = false;
+            header = body.substr(pos + 1, close - pos - 1);
+            return true;
+        }
+        if (body[pos] == '<')
+        {
+            const auto close = body.find('>', pos + 1);
+            if (close == body.npos)
+                return false;
+            angled = true;
+            header = body.substr(pos + 1, close - pos - 1);
+            return true;
+        }
+        return false;
+    }
+
+    static std::string ascii_lower(std::string_view text)
+    {
+        std::string out(text);
+        for (char& c : out)
+            if (c >= 'A' && c <= 'Z')
+                c += 'a' - 'A';
+        return out;
+    }
+
+    void sort_includes_output(std::string& output) const
+    {
+        if (settings.sort_includes == IncludeSort::preserve)
+            return;
+        std::vector<Token> tokens;
+        for (const auto& token : detail::lex(output, language))
+            if (token.kind != Kind::whitespace)
+                tokens.push_back(token);
+        const auto starts = line_starts(output);
+        const std::string_view bytes(output);
+        const bool indexed = tokens.size() == parts.size();
+        struct Edit
+        {
+            std::size_t begin;
+            std::size_t end;
+            std::string replacement;
+        };
+        std::vector<Edit> edits;
+        for (std::size_t i = 0; i < tokens.size();)
+        {
+            std::string header;
+            bool angled = false;
+            if (tokens[i].kind != Kind::directive || (indexed && (parts[i].frozen || !parts[i].in_range))
+                || !parse_include_directive(tokens[i].spelling(bytes), language, header, angled))
+            {
+                ++i;
+                continue;
+            }
+            struct Item
+            {
+                std::size_t group;
+                std::string lower;
+                std::string raw_header;
+                std::string_view line_slice;
+                std::string_view sep;
+            };
+            std::vector<Item> items;
+            auto add_item = [&](std::size_t idx, std::string hdr, bool ang) {
+                const auto row = line_at(starts, tokens[idx].begin);
+                const auto line_end = tokens[idx].end;
+                std::string_view sep;
+                if (row + 1 < starts.size())
+                    sep = bytes.substr(line_end, starts[row + 1] - line_end);
+                items.push_back(
+                    {
+                        settings.group_includes_angled ? (ang ? 1u : 0u) : 0u,
+                        ascii_lower(hdr),
+                        std::move(hdr),
+                        bytes.substr(starts[row], line_end - starts[row]),
+                        sep
+                    }
+                );
+            };
+            add_item(i, std::move(header), angled);
+            auto j = i + 1;
+            auto prev_row = line_at(starts, tokens[i].begin);
+            while (j < tokens.size() && tokens[j].kind == Kind::directive && (!indexed || (!parts[j].frozen
+                && parts[j].in_range)))
+            {
+                const auto next_row = line_at(starts, tokens[j].begin);
+                if (next_row != prev_row + 1)
+                    break;
+                std::string next_hdr;
+                bool next_ang = false;
+                if (!parse_include_directive(tokens[j].spelling(bytes), language, next_hdr, next_ang))
+                    break;
+                add_item(j, std::move(next_hdr), next_ang);
+                prev_row = next_row;
+                ++j;
+            }
+            if (items.size() > 1)
+            {
+                std::vector<std::size_t> order(items.size());
+                for (std::size_t k = 0; k < items.size(); ++k)
+                    order[k] = k;
+                std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
+                    if (items[a].group != items[b].group)
+                        return items[a].group < items[b].group;
+                    if (items[a].lower != items[b].lower)
+                        return items[a].lower < items[b].lower;
+                    return items[a].raw_header < items[b].raw_header;
+                });
+                bool changed = false;
+                for (std::size_t k = 0; k < order.size(); ++k)
+                    if (order[k] != k)
+                        changed = true;
+                if (changed)
+                {
+                    const auto span_begin = starts[line_at(starts, tokens[i].begin)];
+                    const auto span_end = tokens[j - 1].end;
+                    std::string rebuilt;
+                    for (std::size_t k = 0; k < order.size(); ++k)
+                    {
+                        rebuilt.append(items[order[k]].line_slice);
+                        if (k + 1 < order.size())
+                            rebuilt.append(items[k].sep);
+                    }
+                    if (rebuilt != bytes.substr(span_begin, span_end - span_begin))
+                    {
+                        if (indexed)
+                            explain_at(parts[i].token.begin, "include_sorting", "includes.sort");
+                        edits.push_back({span_begin, span_end, std::move(rebuilt)});
+                    }
+                }
+            }
+            i = j;
+        }
+        for (auto edit = edits.rbegin(); edit != edits.rend(); ++edit)
+            output.replace(edit->begin, edit->end - edit->begin, edit->replacement);
+    }
+
+    bool match_include_run(const std::vector<Token>& updated, std::string_view output, std::size_t& i, std::size_t& j) const
+    {
+        if (settings.sort_includes == IncludeSort::preserve)
+            return false;
+        std::string hdr;
+        bool ang = false;
+        auto can_include_orig = [&](std::size_t idx) {
+            return idx < parts.size() && parts[idx].token.kind == Kind::directive && !parts[idx].frozen
+                && parts[idx].in_range && parse_include_directive(text(idx), language, hdr, ang);
+        };
+        auto can_include_out = [&](std::size_t idx) {
+            return idx < updated.size() && updated[idx].kind == Kind::directive
+                && parse_include_directive(updated[idx].spelling(output), language, hdr, ang);
+        };
+        if (!can_include_orig(i) || !can_include_out(j))
+            return false;
+        auto i_end = i + 1;
+        while (can_include_orig(i_end) && line_breaks(gap(i_end)) == 1)
+            ++i_end;
+        auto j_end = j + 1;
+        while (can_include_out(j_end))
+        {
+            const auto new_gap = output.substr(updated[j_end - 1].end, updated[j_end].begin - updated[j_end - 1].end);
+            if (line_breaks(new_gap) != 1)
+                break;
+            ++j_end;
+        }
+        if (i_end - i != j_end - j)
+            return false;
+        std::vector<std::string> orig_norm;
+        std::vector<std::string> out_norm;
+        for (auto k = i; k < i_end; ++k)
+            orig_norm.push_back(normalize_directive(text(k)));
+        for (auto k = j; k < j_end; ++k)
+        {
+            if (k > j)
+            {
+                const auto new_gap = output.substr(updated[k - 1].end, updated[k].begin - updated[k - 1].end);
+                for (const char c : new_gap)
+                    if (!is_space_or_eol(c))
+                        return false;
+            }
+            out_norm.push_back(normalize_directive(updated[k].spelling(output)));
+        }
+        std::sort(orig_norm.begin(), orig_norm.end());
+        std::sort(out_norm.begin(), out_norm.end());
+        if (orig_norm != out_norm)
+            return false;
+        i = i_end;
+        j = j_end;
+        return true;
+    }
+
     bool validates(std::string_view output) const
     {
         std::vector<Token> updated;
@@ -2840,19 +3574,30 @@ struct Layout
                 updated.push_back(token);
         if (!settings.reflow_comments)
         {
-            if (updated.size() != parts.size())
-                return false;
-            for (std::size_t i = 0; i < parts.size(); ++i)
+            std::size_t i = 0;
+            std::size_t j = 0;
+            while (i < parts.size() && j < updated.size())
             {
-                if (updated[i].kind != parts[i].token.kind || !directive_matches(i, updated[i].spelling(output)))
-                    return false;
-                if (i == 0)
+                if (i > 0 && j > 0)
+                {
+                    const auto new_gap = output.substr(updated[j - 1].end, updated[j].begin - updated[j - 1].end);
+                    if (!gap_matches(i, new_gap))
+                        return false;
+                }
+                const auto old_i = i;
+                const auto old_j = j;
+                if (match_include_run(updated, output, i, j))
+                {
+                    (void) old_i;
+                    (void) old_j;
                     continue;
-                const auto new_gap = output.substr(updated[i - 1].end, updated[i].begin - updated[i - 1].end);
-                if (!gap_matches(i, new_gap))
+                }
+                if (updated[j].kind != parts[i].token.kind || !directive_matches(i, updated[j].spelling(output)))
                     return false;
+                ++i;
+                ++j;
             }
-            return true;
+            return i == parts.size() && j == updated.size();
         }
         std::size_t i = 0;
         std::size_t j = 0;
@@ -2896,11 +3641,6 @@ struct Layout
                 return false;
             if (i == parts.size() || j == updated.size())
                 return i == parts.size() && j == updated.size();
-            const auto out_text = updated[j].spelling(output);
-            if (updated[j].kind != parts[i].token.kind || !directive_matches(i, out_text))
-                return false;
-            if (is_out_marker(j))
-                in_frozen_out = out_text.find("off") != out_text.npos;
             if (prev_anchor_i == i - 1 && prev_anchor_j == j - 1 && i > 0)
             {
                 const auto new_gap = output.substr(updated[j - 1].end, updated[j].begin - updated[j - 1].end);
@@ -2914,6 +3654,20 @@ struct Layout
                 if (comment_ending(new_gap) != comment_ending(gap(i)))
                     return false;
             }
+            const auto old_i = i;
+            const auto old_j = j;
+            if (match_include_run(updated, output, i, j))
+            {
+                (void) old_i;
+                prev_anchor_i = i - 1;
+                prev_anchor_j = j - 1;
+                continue;
+            }
+            const auto out_text = updated[j].spelling(output);
+            if (updated[j].kind != parts[i].token.kind || !directive_matches(i, out_text))
+                return false;
+            if (is_out_marker(j))
+                in_frozen_out = out_text.find("off") != out_text.npos;
             prev_anchor_i = i++;
             prev_anchor_j = j++;
         }
@@ -2973,10 +3727,12 @@ Result format(
     Language language,
     const Settings& settings,
     const std::vector<LineRange>& line_ranges,
-    const std::vector<ByteRange>& byte_ranges
+    const std::vector<ByteRange>& byte_ranges,
+    bool explain
 )
 {
     Layout layout{source, language, settings};
+    layout.trace = explain;
     if (settings.indent_size == 0 || settings.indent_size > 16 || settings.max_line_length == 0
         || settings.max_line_length > 10000 || settings.continuation == 0 || settings.continuation > 64
         || settings.between_functions > 16 || settings.between_types > 16 || settings.max_consecutive > 16
@@ -3005,16 +3761,44 @@ Result format(
         return layout.fail(0, std::move(range_error));
     auto output = layout.render();
     layout.align_output(output);
+    layout.sort_includes_output(output);
     layout.reflow_comment_output(output);
     if (output != source && layout.line_sensitive)
         return layout.fail(0, "line-dependent macro prevents formatting");
     if (!layout.validates(output))
         return layout.fail(0, "formatted token validation failed");
-    return {std::move(output), {}};
+    if (explain)
+    {
+        if (output == source)
+            layout.explanations.clear();
+        else if (layout.explanations.empty())
+            layout.explanations.push_back({1, 1, "untraced", "untraced"});
+        std::stable_sort(layout.explanations.begin(), layout.explanations.end(), [](const auto& a, const auto& b) {
+            if (a.line != b.line)
+                return a.line < b.line;
+            if (a.column != b.column)
+                return a.column < b.column;
+            if (a.rule != b.rule)
+                return a.rule < b.rule;
+            return a.setting < b.setting;
+        });
+    }
+    return {std::move(output), {}, std::move(layout.explanations)};
+}
+
+Result format(
+    std::string_view source,
+    Language language,
+    const Settings& settings,
+    const std::vector<LineRange>& line_ranges,
+    const std::vector<ByteRange>& byte_ranges
+)
+{
+    return format(source, language, settings, line_ranges, byte_ranges, false);
 }
 
 Result format(std::string_view source, Language language, const Settings& settings)
 {
-    return format(source, language, settings, {}, {});
+    return format(source, language, settings, {}, {}, false);
 }
 }

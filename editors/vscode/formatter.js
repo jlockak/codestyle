@@ -32,6 +32,8 @@ function resolveExecutable(configuredPath, workspaceDir) {
       path.join(workspaceDir, 'build', 'cstyle'),
       path.join(workspaceDir, 'build', 'Debug', 'cstyle.exe'),
       path.join(workspaceDir, 'build', 'Release', 'cstyle.exe'),
+      path.join(workspaceDir, 'build', 'install', 'bin', 'cstyle.exe'),
+      path.join(workspaceDir, 'build', 'install', 'bin', 'cstyle'),
     ];
     for (const candidate of candidates) {
       if (fs.existsSync(candidate)) {
@@ -49,7 +51,13 @@ function toOneBasedLineRange(startLine, startChar, endLine, endChar) {
 }
 
 function buildArgs(options) {
-  const args = ['--stdin', '--language', options.language];
+  const args = ['--stdin'];
+  if (options.stdinFilename) {
+    args.push('--stdin-filename', options.stdinFilename);
+  }
+  if (options.language) {
+    args.push('--language', options.language);
+  }
   const style = (options.style || '').trim();
   const configPath = expandWorkspaceVar((options.configPath || '').trim(), options.workspaceDir);
   if (style) {
@@ -78,7 +86,7 @@ function buildArgs(options) {
 function parseDiagnostics(stderr) {
   const diagnostics = [];
   for (const rawLine of (stderr || '').split(/\r?\n/)) {
-    const match = rawLine.match(/^(?:<stdin>|[^:\r\n]+):(\d+):(\d+):\s*(.+)$/);
+    const match = rawLine.match(/^(?:<stdin>|.+?):(\d+):(\d+):\s*(.+)$/);
     if (match) {
       diagnostics.push({
         line: Number.parseInt(match[1], 10),
@@ -189,13 +197,68 @@ async function generateConfig({ executable, style, cwd }) {
   return result.stdout;
 }
 
+const MIN_CLI_VERSION = '0.6.0';
+
+function parseCliVersion(stdout) {
+  const match = (stdout || '').trim().match(/^CStyle\s+(\d+)\.(\d+)\.(\d+)/);
+  if (!match) {
+    return null;
+  }
+  return [
+    Number.parseInt(match[1], 10),
+    Number.parseInt(match[2], 10),
+    Number.parseInt(match[3], 10),
+  ];
+}
+
+function compareSemver(a, b) {
+  for (let i = 0; i < 3; i += 1) {
+    if (a[i] !== b[i]) {
+      return a[i] < b[i] ? -1 : 1;
+    }
+  }
+  return 0;
+}
+
+async function checkVersion({ executable, cwd, minVersion = MIN_CLI_VERSION }) {
+  const result = await runCstyle({ executable, args: ['--version'], cwd });
+  if (result.exitCode !== 0) {
+    return {
+      compatible: false,
+      version: null,
+      error: result.stderr.trim() || `cstyle --version exited with code ${result.exitCode}`,
+    };
+  }
+  const parsed = parseCliVersion(result.stdout);
+  if (!parsed) {
+    return {
+      compatible: false,
+      version: null,
+      error: `Unrecognized cstyle --version output: ${result.stdout.trim() || '<empty>'}`,
+    };
+  }
+  const minParts = minVersion.split('.').map((n) => Number.parseInt(n, 10));
+  const versionText = parsed.join('.');
+  if (compareSemver(parsed, minParts) < 0) {
+    return {
+      compatible: false,
+      version: versionText,
+      error: `CStyle ${versionText} is older than required ${minVersion} (--stdin-filename contract).`,
+    };
+  }
+  return { compatible: true, version: versionText, error: null };
+}
+
 module.exports = {
+  MIN_CLI_VERSION,
   buildArgs,
+  checkVersion,
   computeMinimalEdit,
   expandWorkspaceVar,
   generateConfig,
   languageForId,
   listStyles,
+  parseCliVersion,
   parseDiagnostics,
   resolveExecutable,
   runCstyle,

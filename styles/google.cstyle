@@ -79,3 +79,7 @@ indent_size = 2
 [comments]
 reflow = false
 join_paragraphs = false
+
+[includes]
+sort = preserve
+group_angled = true

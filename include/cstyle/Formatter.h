@@ -40,6 +40,11 @@ enum class ColonPlacement
     after, before
 };
 
+enum class IncludeSort
+{
+    preserve, blocks
+};
+
 struct Settings
 {
     unsigned indent_size = 4;
@@ -104,12 +109,23 @@ struct Settings
     unsigned preprocessor_indent_size = 2;
     bool reflow_comments = false;
     bool join_comment_paragraphs = false;
+    IncludeSort sort_includes = IncludeSort::preserve;
+    bool group_includes_angled = true;
+};
+
+struct Explanation
+{
+    std::size_t line = 0;
+    std::size_t column = 0;
+    std::string rule;
+    std::string setting;
 };
 
 struct Result
 {
     std::string bytes;
     std::vector<Diagnostic> diagnostics;
+    std::vector<Explanation> explanations;
     bool safe() const
     {
         return diagnostics.empty();
@@ -134,6 +150,14 @@ Result format(
     const Settings& settings,
     const std::vector<LineRange>& line_ranges,
     const std::vector<ByteRange>& byte_ranges = {}
+);
+Result format(
+    std::string_view source,
+    Language language,
+    const Settings& settings,
+    const std::vector<LineRange>& line_ranges,
+    const std::vector<ByteRange>& byte_ranges,
+    bool explain
 );
 Result round_trip(std::string_view source, Language language);
 }

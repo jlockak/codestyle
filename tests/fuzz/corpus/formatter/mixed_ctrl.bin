@@ -1,0 +1,8 @@
+// cstyle:off
+int raw(int x){return x;}
+// cstyle:on
+#ifdef FLAG
+int branch_fn(int a) { return a + 1; }
+#else
+int branch_fn(int a) { return a - 1; }
+#endif

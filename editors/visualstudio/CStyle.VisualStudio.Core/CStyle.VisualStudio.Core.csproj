@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net472;net8.0</TargetFrameworks>
+    <LangVersion>10.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <AssemblyName>CStyle.VisualStudio.Core</AssemblyName>
+    <RootNamespace>CStyle.VisualStudio.Core</RootNamespace>
+  </PropertyGroup>
+</Project>

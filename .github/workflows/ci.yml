@@ -6,16 +6,91 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        include:
+          - os: windows-latest
+            config: Debug
+            target: windows-x64-msvc
+          - os: windows-latest
+            config: Release
+            target: windows-x64-msvc
+          - os: ubuntu-latest
+            config: Debug
+            target: linux-x64-gcc
+          - os: ubuntu-latest
+            config: Release
+            target: linux-x64-gcc
+          - os: macos-latest
+            config: Debug
+            target: macos-clang
+          - os: macos-latest
+            config: Release
+            target: macos-clang
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
       - if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@v1
-      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
-      - run: cmake --build build --config Debug
-      - run: ctest --test-dir build -C Debug --output-on-failure
-      - run: cmake --build build --config Debug --target check-style
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=${{ matrix.config }} -DCSTYLE_REQUIRE_EDITOR_TESTS=ON
+      - run: cmake --build build --config ${{ matrix.config }}
+      - run: ctest --test-dir build -C ${{ matrix.config }} --output-on-failure
+      - run: cmake --build build --config ${{ matrix.config }} --target check-style
+      - run: cmake --install build --config ${{ matrix.config }} --prefix build/install
+      - if: matrix.config == 'Release'
+        run: python tools/package_release.py --build-dir build --config Release --target ${{ matrix.target }} --out-dir dist/${{ matrix.target }}
+
+  visualstudio:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+      - uses: ilammy/msvc-dev-cmd@v1
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+      - run: cmake --build build --config Release
+      - shell: pwsh
+        run: |
+          Remove-Item Env:Platform -ErrorAction SilentlyContinue
+          dotnet build editors/visualstudio/CStyle.VisualStudio.sln -c Release
+          $env:CSTYLE_CLI = if (Test-Path build/Release/cstyle.exe) { (Resolve-Path build/Release/cstyle.exe).Path } else { (Resolve-Path build/cstyle.exe).Path }
+          dotnet run --no-build --project editors/visualstudio/CStyle.VisualStudio.Tests/CStyle.VisualStudio.Tests.csproj -c Release
+          pwsh -File editors/visualstudio/Package-Vsix.ps1 -Configuration Release
+          python tools/package_release.py --build-dir build --config Release --target windows-x64-msvc --vsix editors/visualstudio/dist/CStyle.VisualStudio.vsix --out-dir dist/windows-x64-msvc
+
+  sanitizers_and_fuzz:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+      - run: cmake -S . -B build-san -DCMAKE_BUILD_TYPE=Debug -DCSTYLE_ENABLE_SANITIZERS=ON -DCSTYLE_ENABLE_FUZZERS=ON -DCSTYLE_REQUIRE_EDITOR_TESTS=ON
+      - run: cmake --build build-san --config Debug
+      - run: ctest --test-dir build-san -C Debug --output-on-failure
+      - if: runner.os == 'Linux'
+        run: |
+          cmake -S . -B build-libfuzzer -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug -DCSTYLE_ENABLE_SANITIZERS=ON -DCSTYLE_ENABLE_FUZZERS=ON
+          cmake --build build-libfuzzer --target fuzz_lexer fuzz_config fuzz_formatter fuzz_range
+          mkdir -p build-libfuzzer/corpus && cp -r tests/fuzz/corpus/* build-libfuzzer/corpus/
+          ./build-libfuzzer/fuzz_lexer build-libfuzzer/corpus/lexer -runs=200
+          ./build-libfuzzer/fuzz_config build-libfuzzer/corpus/config -runs=200
+          ./build-libfuzzer/fuzz_formatter build-libfuzzer/corpus/formatter -runs=200
+          ./build-libfuzzer/fuzz_range build-libfuzzer/corpus/range -runs=200

@@ -1,0 +1,75 @@
+name: CStyle Check
+description: Run read-only CStyle formatting checks on a repository or pull-request diff.
+inputs:
+  executable:
+    description: Explicit path to an existing cstyle executable.
+    required: false
+    default: ''
+  version:
+    description: Pinned CStyle CLI version when downloading release artifacts (unused when executable is provided).
+    required: false
+    default: ''
+  download-url:
+    description: Optional archive/binary download URL for pinned version installation.
+    required: false
+    default: ''
+  checksum:
+    description: Expected SHA-256 hex digest (or path to checksums.txt) for downloaded artifacts.
+    required: false
+    default: ''
+  config:
+    description: Path to a .cstyle configuration file.
+    required: false
+    default: ''
+  style:
+    description: Built-in style preset name (mutually exclusive with config and strict).
+    required: false
+    default: ''
+  paths:
+    description: Whitespace or newline separated files/directories to check (default '.').
+    required: false
+    default: '.'
+  recursive:
+    description: Traverse directories recursively when changed-only is false.
+    required: false
+    default: 'true'
+  strict:
+    description: Require a .cstyle configuration file.
+    required: false
+    default: 'true'
+  changed-only:
+    description: Compare against explicit base-ref merge-base instead of full project check.
+    required: false
+    default: 'false'
+  base-ref:
+    description: Base Git ref or commit SHA used with changed-only=true.
+    required: false
+    default: ''
+  extra-args:
+    description: Additional CLI flags passed safely to cstyle.
+    required: false
+    default: ''
+runs:
+  using: composite
+  steps:
+    - name: Run CStyle
+      shell: bash
+      env:
+        CSTYLE_ACTION_EXECUTABLE: ${{ inputs.executable }}
+        CSTYLE_ACTION_VERSION: ${{ inputs.version }}
+        CSTYLE_ACTION_DOWNLOAD_URL: ${{ inputs.download-url }}
+        CSTYLE_ACTION_CHECKSUM: ${{ inputs.checksum }}
+        CSTYLE_ACTION_CONFIG: ${{ inputs.config }}
+        CSTYLE_ACTION_STYLE: ${{ inputs.style }}
+        CSTYLE_ACTION_PATHS: ${{ inputs.paths }}
+        CSTYLE_ACTION_RECURSIVE: ${{ inputs.recursive }}
+        CSTYLE_ACTION_STRICT: ${{ inputs.strict }}
+        CSTYLE_ACTION_CHANGED_ONLY: ${{ inputs.changed-only }}
+        CSTYLE_ACTION_BASE_REF: ${{ inputs.base-ref }}
+        CSTYLE_ACTION_EXTRA_ARGS: ${{ inputs.extra-args }}
+      run: |
+        if command -v python3 >/dev/null 2>&1; then
+          python3 "${{ github.action_path }}/run_action.py"
+        else
+          python "${{ github.action_path }}/run_action.py"
+        fi

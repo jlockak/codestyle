@@ -88,3 +88,47 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as directory:
     formatted_throw = checked([cli, '--stdin', '--language', 'cpp'], input=throw_spec)
     assert b'const throw ()' in formatted_throw
     assert checked([cli, '--stdin', '--language', 'cpp'], input=formatted_throw) == formatted_throw
+
+    paired_macros = (
+        b'#ifndef GUARD_H\n'
+        b'#define GUARD_H\n'
+        b'#include_next <stdlib.h>\n'
+        b'DEMO_BEGIN_NAMESPACE\n'
+        b'template<typename T, typename U> using AliasRef = U&&;\n'
+        b'template<typename T> void choose(T,\n'
+        b'#if defined(USE_RVALUE)\n'
+        b'    T&&);\n'
+        b'#else\n'
+        b'    T&);\n'
+        b'#endif\n'
+        b'#define DECLARE_OP(OP) bool operator OP(int) const;\n'
+        b'#define DEFINE_HELPER(NAME) void NAME() {}\n'
+        b'struct S {\n'
+        b'    DECLARE_OP(<)\n'
+        b'    DEFINE_HELPER(run)\n'
+        b'};\n'
+        b'void pick(int a,\n'
+        b'#if defined(COND_A)\n'
+        b'    int b)\n'
+        b'#else\n'
+        b'    long b)\n'
+        b'#endif\n'
+        b'{\n'
+        b'}\n'
+        b'#undef DEFINE_HELPER\n'
+        b'#undef DECLARE_OP\n'
+        b'bool checked = true && [&]() { return true; }();\n'
+        b'#define EMIT_FN(NAME) inline void NAME() {}\n'
+        b'namespace wrap {\n'
+        b'WRAP_BEGIN_VERSION\n'
+        b'EMIT_FN(helper)\n'
+        b'WRAP_END_VERSION\n'
+        b'}\n'
+        b'DEMO_END_NAMESPACE\n'
+        b'#endif\n'
+    )
+    formatted_macros = checked([cli, '--stdin', '--language', 'cpp'], input=paired_macros)
+    assert b'DEMO_BEGIN_NAMESPACE\n' in formatted_macros and b'DEMO_END_NAMESPACE\n' in formatted_macros
+    assert b'WRAP_BEGIN_VERSION\n' in formatted_macros and b'WRAP_END_VERSION\n' in formatted_macros
+    assert b'#include_next <stdlib.h>\n' in formatted_macros
+    assert checked([cli, '--stdin', '--language', 'cpp'], input=formatted_macros) == formatted_macros

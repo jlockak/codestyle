@@ -80,7 +80,9 @@ function activate(context) {
           range.end.character,
         )
       : null;
+    const stdinFilename = document.uri.scheme === 'file' ? document.uri.fsPath : '';
     const args = buildArgs({
+      stdinFilename,
       language,
       style: settings.style,
       configPath: settings.configPath,

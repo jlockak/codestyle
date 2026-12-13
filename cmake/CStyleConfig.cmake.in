@@ -1,0 +1,104 @@
+@PACKAGE_INIT@
+
+include("${CMAKE_CURRENT_LIST_DIR}/CStyleTargets.cmake")
+
+if(TARGET CStyle::cstyle)
+    get_target_property(_cstyle_configs CStyle::cstyle IMPORTED_CONFIGURATIONS)
+    if(_cstyle_configs)
+        list(GET _cstyle_configs 0 _cstyle_fallback_cfg)
+        foreach(_cstyle_consumer_cfg IN ITEMS DEBUG RELEASE RELWITHDEBINFO MINSIZEREL)
+            if(NOT _cstyle_consumer_cfg IN_LIST _cstyle_configs)
+                set_target_properties(CStyle::cstyle PROPERTIES
+                    "MAP_IMPORTED_CONFIG_${_cstyle_consumer_cfg}" "${_cstyle_fallback_cfg}")
+            endif()
+        endforeach()
+    endif()
+endif()
+
+function(cstyle_add_targets)
+    set(options NO_STRICT)
+    set(oneValueArgs CONFIG STYLE PREFIX WORKING_DIRECTORY)
+    set(multiValueArgs DIRECTORIES FILES EXTRA_ARGS)
+    cmake_parse_arguments(ARG "${options}" "${oneValueArgs}" "${multiValueArgs}" ${ARGN})
+
+    if(ARG_UNPARSED_ARGUMENTS)
+        message(FATAL_ERROR "cstyle_add_targets: unexpected arguments: ${ARG_UNPARSED_ARGUMENTS}")
+    endif()
+
+    set(_workdir "${CMAKE_CURRENT_SOURCE_DIR}")
+    if(ARG_WORKING_DIRECTORY)
+        if(IS_ABSOLUTE "${ARG_WORKING_DIRECTORY}")
+            set(_workdir "${ARG_WORKING_DIRECTORY}")
+        else()
+            cmake_path(ABSOLUTE_PATH ARG_WORKING_DIRECTORY BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" OUTPUT_VARIABLE _workdir)
+        endif()
+    endif()
+
+    set(_config_args)
+    if(ARG_STYLE)
+        list(APPEND _config_args --style "${ARG_STYLE}")
+    else()
+        if(ARG_CONFIG)
+            if(IS_ABSOLUTE "${ARG_CONFIG}")
+                set(_cfg "${ARG_CONFIG}")
+            else()
+                cmake_path(ABSOLUTE_PATH ARG_CONFIG BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" OUTPUT_VARIABLE _cfg)
+            endif()
+            list(APPEND _config_args --config "${_cfg}")
+        endif()
+        if(NOT ARG_NO_STRICT)
+            list(APPEND _config_args --strict)
+        endif()
+    endif()
+
+    set(_inputs)
+    set(_recursive_arg)
+    if(ARG_DIRECTORIES)
+        set(_recursive_arg --recursive)
+        foreach(_dir IN LISTS ARG_DIRECTORIES)
+            if(IS_ABSOLUTE "${_dir}")
+                list(APPEND _inputs "${_dir}")
+            else()
+                cmake_path(ABSOLUTE_PATH _dir BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" OUTPUT_VARIABLE _abs_dir)
+                list(APPEND _inputs "${_abs_dir}")
+            endif()
+        endforeach()
+    endif()
+    if(ARG_FILES)
+        foreach(_file IN LISTS ARG_FILES)
+            if(IS_ABSOLUTE "${_file}")
+                list(APPEND _inputs "${_file}")
+            else()
+                cmake_path(ABSOLUTE_PATH _file BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" OUTPUT_VARIABLE _abs_file)
+                list(APPEND _inputs "${_abs_file}")
+            endif()
+        endforeach()
+    endif()
+
+    if(NOT _inputs)
+        message(FATAL_ERROR "cstyle_add_targets requires DIRECTORIES or FILES")
+    endif()
+
+    set(_check_target "check-style")
+    set(_format_target "format-style")
+    if(ARG_PREFIX)
+        set(_check_target "${ARG_PREFIX}check-style")
+        set(_format_target "${ARG_PREFIX}format-style")
+    endif()
+
+    add_custom_target("${_check_target}"
+        COMMAND CStyle::cstyle --check ${_config_args} ${_recursive_arg} ${ARG_EXTRA_ARGS} -- ${_inputs}
+        WORKING_DIRECTORY "${_workdir}"
+        COMMENT "Checking C/C++ formatting with CStyle"
+        VERBATIM
+    )
+
+    add_custom_target("${_format_target}"
+        COMMAND CStyle::cstyle --in-place ${_config_args} ${_recursive_arg} ${ARG_EXTRA_ARGS} -- ${_inputs}
+        WORKING_DIRECTORY "${_workdir}"
+        COMMENT "Formatting C/C++ sources with CStyle"
+        VERBATIM
+    )
+endfunction()
+
+check_required_components(CStyle)

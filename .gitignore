@@ -1,2 +1,8 @@
 /build*/
-/__pycache__/
+__pycache__/
+*.pyc
+editors/visualstudio/*/bin/
+editors/visualstudio/*/obj/
+editors/visualstudio/dist/
+editors/visualstudio/.vs/
+*.vsix

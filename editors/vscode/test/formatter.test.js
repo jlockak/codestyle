@@ -8,10 +8,12 @@ const path = require('node:path');
 
 const {
   buildArgs,
+  checkVersion,
   computeMinimalEdit,
   generateConfig,
   languageForId,
   listStyles,
+  parseCliVersion,
   parseDiagnostics,
   resolveExecutable,
   runCstyle,
@@ -37,6 +39,7 @@ test('toOneBasedLineRange handles full-line selections ending at column 0', () =
 test('buildArgs respects --style precedence over --config and --strict', () => {
   assert.deepEqual(
     buildArgs({
+      stdinFilename: 'C:\\repo\\sub folder\\file.cpp',
       language: 'cpp',
       style: 'jsf',
       configPath: '${workspaceFolder}/.cstyle',
@@ -44,7 +47,17 @@ test('buildArgs respects --style precedence over --config and --strict', () => {
       workspaceDir: '/repo',
       lineRange: { startLine: 3, endLine: 7 },
     }),
-    ['--stdin', '--language', 'cpp', '--style', 'jsf', '--lines', '3:7'],
+    [
+      '--stdin',
+      '--stdin-filename',
+      'C:\\repo\\sub folder\\file.cpp',
+      '--language',
+      'cpp',
+      '--style',
+      'jsf',
+      '--lines',
+      '3:7',
+    ],
   );
 
   assert.deepEqual(
@@ -60,10 +73,15 @@ test('buildArgs respects --style precedence over --config and --strict', () => {
   );
 });
 
-test('parseDiagnostics parses CStyle <stdin>:line:col messages', () => {
+test('parseDiagnostics parses CStyle <stdin> and Windows path diagnostics', () => {
   const diags = parseDiagnostics('<stdin>:12:4: incomplete statement before closing brace\r\n');
   assert.deepEqual(diags, [
     { line: 12, column: 4, message: 'incomplete statement before closing brace' },
+  ]);
+
+  const winDiags = parseDiagnostics('C:/path with spaces/file.cpp:4:2: incomplete statement\n');
+  assert.deepEqual(winDiags, [
+    { line: 4, column: 2, message: 'incomplete statement' },
   ]);
 });
 
@@ -76,7 +94,7 @@ test('computeMinimalEdit isolates changed span', () => {
   assert.equal(before.slice(0, edit.startOffset) + edit.newText + before.slice(edit.endOffset), after);
 });
 
-test('integration: formats document, range, lists styles, generates config, and reports refusals', async () => {
+test('integration: formats document, range, stdin-filename, lists styles, and reports refusals', async () => {
   assert.ok(fs.existsSync(cliPath), `Expected cstyle executable at ${cliPath}`);
 
   const styles = await listStyles({ executable: cliPath, cwd: repoRoot });
@@ -108,6 +126,33 @@ test('integration: formats document, range, lists styles, generates config, and 
   assert.equal(refused.exitCode, 3);
   assert.equal(parseDiagnostics(refused.stderr).length, 1);
 
+  const sharedFixtures = path.join(repoRoot, 'editors', 'shared', 'fixtures');
+  const nestedSample = path.join(sharedFixtures, 'nested', 'sample.cpp');
+  const sampleText = fs.readFileSync(nestedSample, 'utf8');
+  const formattedSample = await runCstyle({
+    executable: cliPath,
+    args: buildArgs({
+      stdinFilename: nestedSample,
+      language: 'cpp',
+      strict: true,
+      lineRange: { startLine: 4, endLine: 4 },
+    }),
+    cwd: repoRoot,
+    input: sampleText,
+  });
+  assert.equal(formattedSample.exitCode, 0);
+  assert.ok(formattedSample.stdout.includes('    int x = value + 1;\nint y=x*2;\n'));
+
+  const headerPath = path.join(sharedFixtures, 'header.h');
+  const cHeaderOut = await runCstyle({
+    executable: cliPath,
+    args: buildArgs({ stdinFilename: headerPath, language: 'c', strict: true }),
+    cwd: repoRoot,
+    input: fs.readFileSync(headerPath, 'utf8'),
+  });
+  assert.equal(cHeaderOut.exitCode, 0);
+  assert.ok(cHeaderOut.stdout.includes('  return *p;\n'));
+
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cstyle-vscode-'));
   try {
     const cfgError = await runCstyle({
@@ -120,4 +165,21 @@ test('integration: formats document, range, lists styles, generates config, and 
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test('checkVersion detects compatible, missing, and outdated binaries', async () => {
+  const ok = await checkVersion({ executable: cliPath, cwd: repoRoot });
+  assert.equal(ok.compatible, true);
+  assert.ok(ok.version);
+
+  const tooNewReq = await checkVersion({ executable: cliPath, cwd: repoRoot, minVersion: '99.0.0' });
+  assert.equal(tooNewReq.compatible, false);
+  assert.match(tooNewReq.error, /older than required 99\.0\.0/);
+
+  assert.deepEqual(parseCliVersion('CStyle 1.0.2\n'), [1, 0, 2]);
+  assert.equal(parseCliVersion('clang-format 17.0.0'), null);
+
+  await assert.rejects(
+    checkVersion({ executable: path.join(repoRoot, 'nonexistent-cstyle-binary'), cwd: repoRoot }),
+  );
 });

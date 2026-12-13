@@ -1,0 +1,23 @@
+[$RootKey$\Packages\{2F88E469-88F2-4D4B-A13B-4FD6B5B0A101}]
+@="CStylePackage"
+"InprocServer32"="$WinDir$\SYSTEM32\MSCOREE.DLL"
+"Class"="CStyle.VisualStudio.CStylePackage"
+"CodeBase"="$PackageFolder$\CStyle.VisualStudio.dll"
+"AllowsBackgroundLoad"=dword:00000001
+
+[$RootKey$\AutoLoadPackages\{8FE2DF1D-E0DA-4EBE-9D5C-415D40E487B5}]
+"{2F88E469-88F2-4D4B-A13B-4FD6B5B0A101}"=dword:00000002
+
+[$RootKey$\Menus]
+"{2F88E469-88F2-4D4B-A13B-4FD6B5B0A101}"=", Menus.ctmenu, 1"
+
+[$RootKey$\ToolsOptionsPages\CStyle]
+@="#100"
+"Package"="{2F88E469-88F2-4D4B-A13B-4FD6B5B0A101}"
+
+[$RootKey$\ToolsOptionsPages\CStyle\General]
+"Package"="{2F88E469-88F2-4D4B-A13B-4FD6B5B0A101}"
+"Page"="{9E41247A-9F70-4A3F-A531-0D5895D4F102}"
+
+[$RootKey$\BindingPaths\{2F88E469-88F2-4D4B-A13B-4FD6B5B0A101}]
+"$PackageFolder$"=""

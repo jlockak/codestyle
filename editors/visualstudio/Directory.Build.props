@@ -1,0 +1,12 @@
+<Project>
+  <PropertyGroup>
+    <Vs2022Base Condition="'$(VsInstallRoot)' != '' and Exists('$(VsInstallRoot)\Common7\IDE\PublicAssemblies\Microsoft.VisualStudio.Shell.15.0.dll')">$(VsInstallRoot)</Vs2022Base>
+    <Vs2022Base Condition="'$(Vs2022Base)' == '' and Exists('C:\Program Files\Microsoft Visual Studio\2022\Community\Common7\IDE\PublicAssemblies\Microsoft.VisualStudio.Shell.15.0.dll')">C:\Program Files\Microsoft Visual Studio\2022\Community</Vs2022Base>
+    <Vs2022Base Condition="'$(Vs2022Base)' == '' and Exists('C:\Program Files\Microsoft Visual Studio\2022\Professional\Common7\IDE\PublicAssemblies\Microsoft.VisualStudio.Shell.15.0.dll')">C:\Program Files\Microsoft Visual Studio\2022\Professional</Vs2022Base>
+    <Vs2022Base Condition="'$(Vs2022Base)' == '' and Exists('C:\Program Files\Microsoft Visual Studio\2022\Enterprise\Common7\IDE\PublicAssemblies\Microsoft.VisualStudio.Shell.15.0.dll')">C:\Program Files\Microsoft Visual Studio\2022\Enterprise</Vs2022Base>
+    <Vs2022PublicAssemblies>$(Vs2022Base)\Common7\IDE\PublicAssemblies</Vs2022PublicAssemblies>
+    <Vs2022PrivateAssemblies>$(Vs2022Base)\Common7\IDE\PrivateAssemblies</Vs2022PrivateAssemblies>
+    <Vs2022EditorAssemblies>$(Vs2022Base)\Common7\IDE\CommonExtensions\Microsoft\Editor</Vs2022EditorAssemblies>
+    <Vs2022MefAssemblies>$(Vs2022Base)\Common7\IDE\CommonExtensions\Platform\MefHosting</Vs2022MefAssemblies>
+  </PropertyGroup>
+</Project>

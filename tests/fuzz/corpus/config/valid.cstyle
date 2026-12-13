@@ -1,0 +1,9 @@
+[general]
+based_on = google
+indent_size = 2
+[wrapping]
+function_parameters = always
+[includes]
+sort = blocks
+[comments]
+reflow = true

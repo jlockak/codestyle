@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "tool": "CStyle",
+  "version": "1.0.0",
+  "mode": "check",
+  "totals": {
+    "discovered": 4,
+    "ignored": 1,
+    "processed": 3,
+    "clean": 1,
+    "changed": 1,
+    "refused": 1,
+    "failed": 0,
+    "elapsed_ms": 14
+  },
+  "ignored": [
+    "gen/ignored.cpp"
+  ],
+  "files": [
+    {
+      "path": "src/clean.cpp",
+      "language": "cpp",
+      "status": "clean",
+      "config": ".cstyle",
+      "diagnostics": [],
+      "explanations": []
+    },
+    {
+      "path": "src/dirty.cpp",
+      "language": "cpp",
+      "status": "changed",
+      "config": ".cstyle",
+      "diagnostics": [
+        {
+          "code": "CSTYLE_FORMAT_DIFFERS",
+          "line": 1,
+          "column": 1,
+          "message": "formatting differs"
+        }
+      ],
+      "explanations": [
+        {
+          "line": 1,
+          "column": 10,
+          "rule": "brace_placement",
+          "setting": "braces.functions"
+        },
+        {
+          "line": 1,
+          "column": 11,
+          "rule": "spacing",
+          "setting": "spacing.binary_operators"
+        }
+      ]
+    },
+    {
+      "path": "src/broken.cpp",
+      "language": "cpp",
+      "status": "refused",
+      "config": ".cstyle",
+      "diagnostics": [
+        {
+          "code": "CSTYLE_SYNTAX_ERROR",
+          "line": 1,
+          "column": 19,
+          "message": "incomplete expression"
+        }
+      ],
+      "explanations": []
+    }
+  ]
+}

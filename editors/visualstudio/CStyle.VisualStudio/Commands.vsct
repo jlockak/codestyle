@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CommandTable xmlns="http://schemas.microsoft.com/VisualStudio/2005-10-18/CommandTable" xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <Extern href="stdidcmd.h" />
+  <Extern href="vsshlids.h" />
+
+  <Commands package="guidCStylePackage">
+    <Menus>
+      <Menu guid="guidCStyleCmdSet" id="ToolsSubMenu" priority="0x0200" type="Menu">
+        <Parent guid="guidSHLMainMenu" id="IDG_VS_TOOLS_EXT_CUST" />
+        <Strings>
+          <ButtonText>CStyle</ButtonText>
+        </Strings>
+      </Menu>
+    </Menus>
+
+    <Groups>
+      <Group guid="guidCStyleCmdSet" id="EditorContextGroup" priority="0x0600">
+        <Parent guid="guidSHLMainMenu" id="IDM_VS_CTXT_CODEWIN" />
+      </Group>
+      <Group guid="guidCStyleCmdSet" id="ToolsSubMenuGroup" priority="0x0100">
+        <Parent guid="guidCStyleCmdSet" id="ToolsSubMenu" />
+      </Group>
+    </Groups>
+
+    <Buttons>
+      <Button guid="guidCStyleCmdSet" id="FormatDocumentCommandId" priority="0x0100" type="Button">
+        <Parent guid="guidCStyleCmdSet" id="EditorContextGroup" />
+        <CommandFlag>DynamicVisibility</CommandFlag>
+        <Strings>
+          <ButtonText>CStyle: Format Document</ButtonText>
+          <CommandName>CStyle.FormatDocument</CommandName>
+        </Strings>
+      </Button>
+      <Button guid="guidCStyleCmdSet" id="FormatSelectionCommandId" priority="0x0101" type="Button">
+        <Parent guid="guidCStyleCmdSet" id="EditorContextGroup" />
+        <CommandFlag>DynamicVisibility</CommandFlag>
+        <Strings>
+          <ButtonText>CStyle: Format Selection</ButtonText>
+          <CommandName>CStyle.FormatSelection</CommandName>
+        </Strings>
+      </Button>
+      <Button guid="guidCStyleCmdSet" id="ToolsFormatDocumentCommandId" priority="0x0100" type="Button">
+        <Parent guid="guidCStyleCmdSet" id="ToolsSubMenuGroup" />
+        <CommandFlag>DynamicVisibility</CommandFlag>
+        <Strings>
+          <ButtonText>Format Document</ButtonText>
+        </Strings>
+      </Button>
+      <Button guid="guidCStyleCmdSet" id="ToolsFormatSelectionCommandId" priority="0x0101" type="Button">
+        <Parent guid="guidCStyleCmdSet" id="ToolsSubMenuGroup" />
+        <CommandFlag>DynamicVisibility</CommandFlag>
+        <Strings>
+          <ButtonText>Format Selection</ButtonText>
+        </Strings>
+      </Button>
+      <Button guid="guidCStyleCmdSet" id="SelectStyleCommandId" priority="0x0200" type="Button">
+        <Parent guid="guidCStyleCmdSet" id="ToolsSubMenuGroup" />
+        <Strings>
+          <ButtonText>CStyle: Select Preset</ButtonText>
+          <CommandName>CStyle.SelectPreset</CommandName>
+        </Strings>
+      </Button>
+      <Button guid="guidCStyleCmdSet" id="GenerateConfigCommandId" priority="0x0201" type="Button">
+        <Parent guid="guidCStyleCmdSet" id="ToolsSubMenuGroup" />
+        <Strings>
+          <ButtonText>CStyle: Generate .cstyle Config</ButtonText>
+          <CommandName>CStyle.GenerateConfig</CommandName>
+        </Strings>
+      </Button>
+      <Button guid="guidCStyleCmdSet" id="ShowEffectiveConfigCommandId" priority="0x0202" type="Button">
+        <Parent guid="guidCStyleCmdSet" id="ToolsSubMenuGroup" />
+        <Strings>
+          <ButtonText>CStyle: Show Effective Config</ButtonText>
+          <CommandName>CStyle.ShowEffectiveConfig</CommandName>
+        </Strings>
+      </Button>
+      <Button guid="guidCStyleCmdSet" id="ShowOutputLogCommandId" priority="0x0203" type="Button">
+        <Parent guid="guidCStyleCmdSet" id="ToolsSubMenuGroup" />
+        <Strings>
+          <ButtonText>CStyle: Show Output Log</ButtonText>
+          <CommandName>CStyle.ShowOutputLog</CommandName>
+        </Strings>
+      </Button>
+    </Buttons>
+  </Commands>
+
+  <CommandPlacements>
+    <CommandPlacement guid="guidCStyleCmdSet" id="FormatDocumentCommandId" priority="0x0100">
+      <Parent guid="guidCStyleCmdSet" id="ToolsSubMenuGroup" />
+    </CommandPlacement>
+    <CommandPlacement guid="guidCStyleCmdSet" id="FormatSelectionCommandId" priority="0x0101">
+      <Parent guid="guidCStyleCmdSet" id="ToolsSubMenuGroup" />
+    </CommandPlacement>
+  </CommandPlacements>
+
+  <Symbols>
+    <GuidSymbol name="guidCStylePackage" value="{2F88E469-88F2-4D4B-A13B-4FD6B5B0A101}" />
+    <GuidSymbol name="guidCStyleCmdSet" value="{2F88E469-88F2-4D4B-A13B-4FD6B5B0A201}">
+      <IDSymbol name="ToolsSubMenu" value="0x1000" />
+      <IDSymbol name="EditorContextGroup" value="0x1020" />
+      <IDSymbol name="ToolsSubMenuGroup" value="0x1021" />
+      <IDSymbol name="FormatDocumentCommandId" value="0x0100" />
+      <IDSymbol name="FormatSelectionCommandId" value="0x0101" />
+      <IDSymbol name="SelectStyleCommandId" value="0x0102" />
+      <IDSymbol name="GenerateConfigCommandId" value="0x0103" />
+      <IDSymbol name="ShowEffectiveConfigCommandId" value="0x0104" />
+      <IDSymbol name="ShowOutputLogCommandId" value="0x0105" />
+      <IDSymbol name="ToolsFormatDocumentCommandId" value="0x0100" />
+      <IDSymbol name="ToolsFormatSelectionCommandId" value="0x0101" />
+    </GuidSymbol>
+  </Symbols>
+</CommandTable>

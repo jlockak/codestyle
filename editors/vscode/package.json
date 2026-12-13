@@ -2,7 +2,7 @@
   "name": "cstyle",
   "displayName": "CStyle Formatter",
   "description": "Safe, explicit C and C++ formatting and range formatting powered by CStyle.",
-  "version": "0.6.0",
+  "version": "1.0.0",
   "publisher": "cstyle",
   "engines": {
     "vscode": "^1.80.0"

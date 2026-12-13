@@ -33,6 +33,10 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as directory:
         'google', 'llvm', 'microsoft', 'webkit', 'jsf',
     )
     styles = standard.parent / 'styles'
+    help_output = run('--help').stdout
+    assert b'Usage: cstyle' in help_output and b'--generate-config' in help_output
+    assert run('--version').stdout == b'CStyle 1.0.0\n'
+    assert run('--help', '--version', expected=2).returncode == 2
     assert run('--generate-config').stdout == (styles / 'allman.cstyle').read_bytes()
     assert run('--list-styles').stdout == ('\n'.join(all_styles) + '\n').encode()
     run('--style', 'missing', '--stdin', expected=2)
@@ -158,3 +162,54 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as directory:
     run('--strict', '--config', cwd / 'missing', messy, expected=2)
     if not any((parent / '.cstyle').exists() for parent in cwd.parents):
         run('--strict', '--stdin', data=source, expected=2)
+
+    # Work item 02: shared stdin contract (--stdin-filename PATH).
+    run('--stdin-filename', 'foo.cpp', 'foo.cpp', expected=2)
+    contract_root = cwd / 'contract root' / 'café_α'
+    contract_nested = contract_root / 'nested'
+    contract_nested.mkdir(parents=True)
+    (contract_root / '.cstyle').write_text('[general]\nindent_size = 2\n')
+    (contract_nested / '.cstyle').write_text('[general]\nindent_size = 4\n')
+
+    # Unsaved stdin differs from disk: disk hash and mtime stay unchanged.
+    disk_file = contract_nested / 'on disk.cpp'
+    disk_bytes = b'// keep disk intact\nint on_disk(){return 1;}\n'
+    disk_file.write_bytes(disk_bytes)
+    disk_mtime = disk_file.stat().st_mtime_ns
+    unsaved_input = '// café α 😀 prefix\r\nint fn()\r\n{\nint a=1;\nint b=2;\r\n}\r\n'.encode('utf-8')
+    out = run('--stdin', '--stdin-filename', disk_file, '--strict', data=unsaved_input).stdout
+    assert b'    int a = 1;\n    int b = 2;\n' in out
+    assert disk_file.read_bytes() == disk_bytes
+    assert disk_file.stat().st_mtime_ns == disk_mtime
+    crlf_out = run('--stdin', '--stdin-filename', disk_file, '--strict',
+                   data=b'// crlf comment\r\nint fn()\r\n{\r\nint a=1;\r\n}\r\n').stdout
+    assert crlf_out == b'// crlf comment\r\nint fn()\n{\n    int a = 1;\n}\n'
+
+    # Non-ASCII prefix before range selection (--lines and UTF-8 --offset/--length).
+    ranged_line = run('--stdin', '--stdin-filename', disk_file, '--strict', '--lines', '4:4', data=unsaved_input).stdout
+    assert ranged_line == '// café α 😀 prefix\r\nint fn()\r\n{\n    int a = 1;\nint b=2;\r\n}\r\n'.encode('utf-8')
+    utf8_offset = unsaved_input.index(b'int b=2;')
+    ranged_bytes = run('--stdin', '--stdin-filename', disk_file, '--strict',
+                       '--offset', str(utf8_offset), '--length', '7', data=unsaved_input).stdout
+    assert ranged_bytes == '// café α 😀 prefix\r\nint fn()\r\n{\nint a=1;\n    int b = 2;\r\n}\r\n'.encode('utf-8')
+
+    # Missing logical file and nonexistent logical subdirectory inherit nearest ancestor config.
+    missing_rel = Path('contract root') / 'café_α' / 'does_not_exist' / 'new_file.cpp'
+    missing_out = run('--stdin', '--stdin-filename', missing_rel, '--strict', data=b'int f(){return 1;}\n').stdout
+    assert missing_out == b'int f()\n{\n  return 1;\n}\n'
+    assert not (cwd / missing_rel).exists()
+
+    # Ambiguous header: defaults to C++ unless --language c overrides it.
+    header_file = contract_nested / 'ambig.h'
+    cpp_hdr = b'template<typename T> T id(T x){return x;}\n'
+    assert b'template <typename T>' in run('--stdin', '--stdin-filename', header_file, data=cpp_hdr).stdout
+    assert b'template < typename T >' in run('--stdin', '--stdin-filename', header_file, '--language', 'c', data=cpp_hdr).stdout
+
+    # Unknown extension requires --language.
+    run('--stdin', '--stdin-filename', contract_nested / 'notes.txt', data=b'int x=1;\n', expected=3)
+
+    # Refusal preserves disk file and emits filename-located diagnostic on stderr.
+    refused = run('--stdin', '--stdin-filename', disk_file, '--strict', data=b'int bad(){return 1+;}\n', expected=3)
+    assert b'on disk.cpp:1:' in refused.stderr
+    assert disk_file.read_bytes() == disk_bytes
+    assert disk_file.stat().st_mtime_ns == disk_mtime

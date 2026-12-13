@@ -1,0 +1,5 @@
+#include <vector>
+#include <algorithm>
+namespace a {
+int f(int x) /* note */ { return (x) /* op */ - 1; }
+}

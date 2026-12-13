@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+
+CSTYLE_BIN="${CSTYLE_BIN:-cstyle}"
+if ! command -v "$CSTYLE_BIN" >/dev/null 2>&1 && [ ! -x "$CSTYLE_BIN" ]; then
+    echo "cstyle pre-commit: executable '$CSTYLE_BIN' not found in PATH (set CSTYLE_BIN or bypass with git commit --no-verify)." >&2
+    exit 1
+fi
+
+if [ -n "${CSTYLE_NEXT_HOOK:-}" ] && [ -x "${CSTYLE_NEXT_HOOK}" ]; then
+    "$CSTYLE_NEXT_HOOK" "$@"
+fi
+
+if ! "$CSTYLE_BIN" --staged --check --strict; then
+    echo "cstyle pre-commit: staged C/C++ formatting check failed." >&2
+    echo "  Preview staged diff: cstyle --staged --diff --strict" >&2
+    echo "  Bypass hook once:    git commit --no-verify" >&2
+    exit 1
+fi
