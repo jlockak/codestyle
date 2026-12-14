@@ -1,12 +1,14 @@
 #include "Lexer.h"
 
 #include <array>
+#include <optional>
 #include <utility>
 
 namespace cstyle::detail
 {
 namespace
 {
+using namespace std::literals;
 bool digit(char c)
 {
     return c >= '0' && c <= '9';
@@ -36,330 +38,409 @@ bool space(char c)
 {
     return horizontal(c) || newline(c);
 }
-struct Scanner
+constexpr std::array cpp_raw_prefixes = {"u8R\""sv, "uR\""sv, "UR\""sv, "LR\""sv, "R\""sv};
+constexpr std::array quoted_prefixes = {
+    "u8\""sv,
+    "u\""sv,
+    "U\""sv,
+    "L\""sv,
+    "\""sv,
+    "u8'"sv,
+    "u'"sv,
+    "U'"sv,
+    "L'"sv,
+    "'"sv,
+};
+constexpr std::array multi_punctuation = {
+    "%:%:"sv,
+    ">>="sv,
+    "<<="sv,
+    "<=>"sv,
+    "..."sv,
+    "->*"sv,
+    "##"sv,
+    "::"sv,
+    ".*"sv,
+    "->"sv,
+    "++"sv,
+    "--"sv,
+    "<<"sv,
+    ">>"sv,
+    "<="sv,
+    ">="sv,
+    "=="sv,
+    "!="sv,
+    "&&"sv,
+    "||"sv,
+    "*="sv,
+    "/="sv,
+    "%="sv,
+    "+="sv,
+    "-="sv,
+    "&="sv,
+    "^="sv,
+    "|="sv,
+    "<:"sv,
+    ":>"sv,
+    "<%"sv,
+    "%>"sv,
+    "%:"sv,
+};
+struct LexState
 {
     std::string_view source;
     Language language;
     std::size_t pos = 0;
     bool at_line_start = true;
     bool malformed_directive = false;
-    char at(std::size_t offset = 0) const
-    {
-        return pos + offset < source.size() ? source[pos + offset] : '\0';
-    }
+};
+char peek(const LexState& s, std::size_t offset = 0)
+{
+    return s.pos + offset < s.source.size() ? s.source[s.pos + offset] : '\0';
+}
 
-    bool starts(std::string_view prefix) const
-    {
-        return source.substr(pos).starts_with(prefix);
-    }
+bool starts(const LexState& s, std::string_view prefix)
+{
+    return s.source.substr(s.pos).starts_with(prefix);
+}
 
-    void consume_newline()
+void consume_newline(LexState& s)
+{
+    if (starts(s, "\r\n"))
     {
-        if (starts("\r\n"))
+        ++s.pos;
+    }
+    ++s.pos;
+}
+
+void skip_directive_block_comment(LexState& s)
+{
+    const auto end = s.source.find("*/", s.pos + 2);
+    if (end == s.source.npos)
+    {
+        s.pos = s.source.size();
+        s.malformed_directive = true;
+        return;
+    }
+    s.pos = end + 2;
+}
+
+void skip_directive_quote(LexState& s, char quote)
+{
+    ++s.pos;
+    while (s.pos < s.source.size() && !newline(peek(s)) && peek(s) != quote)
+    {
+        if (peek(s) == '\\' && s.pos + 1 < s.source.size())
         {
-            ++pos;
-        }
-        ++pos;
-    }
-
-    void logical_line(bool preprocessing = false)
-    {
-        while (pos < source.size())
-        {
-            if (at() == '\\' && newline(at(1)))
+            ++s.pos;
+            if (newline(peek(s)))
             {
-                ++pos;
-                consume_newline();
-            }
-            else if (preprocessing && starts("/*"))
-            {
-                const auto end = source.find("*/", pos + 2);
-                if (end == source.npos)
-                {
-                    pos = source.size();
-                    malformed_directive = true;
-                }
-                else
-                {
-                    pos = end + 2;
-                }
-            }
-            else if (preprocessing && starts("//"))
-            {
-                preprocessing = false;
-            }
-            else if (preprocessing && (at() == '"' || at() == char(39)))
-            {
-                const auto quote = at();
-                ++pos;
-                while (pos < source.size() && !newline(at()) && at() != quote)
-                {
-                    if (at() == '\\' && pos + 1 < source.size())
-                    {
-                        ++pos;
-                        if (newline(at()))
-                        {
-                            consume_newline();
-                            continue;
-                        }
-                    }
-                    ++pos;
-                }
-                if (at() == quote)
-                {
-                    ++pos;
-                }
-            }
-            else if (newline(at()))
-            {
-                break;
-            }
-            else
-            {
-                ++pos;
+                consume_newline(s);
+                continue;
             }
         }
+        ++s.pos;
     }
-
-    Kind literal(std::string_view prefix)
+    if (peek(s) == quote)
     {
-        const auto quote = prefix.back();
-        pos += prefix.size();
-        if (prefix.ends_with("R\""))
+        ++s.pos;
+    }
+}
+
+bool step_preprocessing_token(LexState& s, bool& preprocessing)
+{
+    if (!preprocessing)
+    {
+        return false;
+    }
+    if (starts(s, "/*"))
+    {
+        skip_directive_block_comment(s);
+        return true;
+    }
+    if (starts(s, "//"))
+    {
+        preprocessing = false;
+        return true;
+    }
+    if (peek(s) == '"' || peek(s) == char(39))
+    {
+        skip_directive_quote(s, peek(s));
+        return true;
+    }
+    return false;
+}
+
+void scan_logical_line(LexState& s, bool preprocessing = false)
+{
+    while (s.pos < s.source.size() && !newline(peek(s)))
+    {
+        if (peek(s) == '\\' && newline(peek(s, 1)))
         {
-            const auto begin = pos;
-            while (pos < source.size() && pos - begin <= 16 && at() != '(' && !space(at()) && at() != ')' && at()
-                != '\\' && at() != '\0')
+            ++s.pos;
+            consume_newline(s);
+            continue;
+        }
+        if (!step_preprocessing_token(s, preprocessing))
+        {
+            ++s.pos;
+        }
+    }
+}
+
+bool is_raw_delim_char(char c)
+{
+    return !space(c) && c != '(' && c != ')' && c != '\\' && c != '\0';
+}
+
+bool scan_raw_literal_body(LexState& s)
+{
+    const auto begin = s.pos;
+    while (s.pos < s.source.size() && s.pos - begin <= 16 && is_raw_delim_char(peek(s)))
+    {
+        ++s.pos;
+    }
+    if (peek(s) != '(' || s.pos - begin > 16)
+    {
+        return false;
+    }
+    std::string close = ")";
+    close.append(s.source.substr(begin, s.pos - begin));
+    close += '"';
+    const auto end = s.source.find(close, s.pos + 1);
+    s.pos = end == s.source.npos ? s.source.size() : end + close.size();
+    return end != s.source.npos;
+}
+
+bool scan_quoted_literal_body(LexState& s, char quote)
+{
+    while (s.pos < s.source.size() && !newline(peek(s)) && peek(s) != quote)
+    {
+        if (peek(s) == '\\')
+        {
+            ++s.pos;
+            if (newline(peek(s)))
             {
-                ++pos;
+                consume_newline(s);
+                continue;
             }
-            if (at() != '(' || pos - begin > 16)
+            if (s.pos == s.source.size())
             {
-                return Kind::invalid;
+                return false;
             }
-            const auto delimiter = source.substr(begin, pos - begin);
-            std::string close = ")";
-            close.append(delimiter);
-            close += '"';
-            const auto end = source.find(close, pos + 1);
-            pos = end == source.npos ? source.size() : end + close.size();
-            if (end == source.npos)
-            {
-                return Kind::invalid;
-            }
+        }
+        if (peek(s) == '\0')
+        {
+            return false;
+        }
+        ++s.pos;
+    }
+    if (peek(s) != quote)
+    {
+        return false;
+    }
+    ++s.pos;
+    return true;
+}
+
+Kind scan_literal(LexState& s, std::string_view prefix)
+{
+    const auto quote = prefix.back();
+    s.pos += prefix.size();
+    const bool ok = prefix.ends_with("R\"") ? scan_raw_literal_body(s) : scan_quoted_literal_body(s, quote);
+    if (!ok)
+    {
+        return Kind::invalid;
+    }
+    if (s.language == Language::cpp && alpha(peek(s)))
+    {
+        while (word(peek(s)))
+        {
+            ++s.pos;
+        }
+    }
+    return Kind::literal;
+}
+
+Kind scan_whitespace(LexState& s)
+{
+    do
+    {
+        if (newline(peek(s)))
+        {
+            consume_newline(s);
+            s.at_line_start = true;
         }
         else
         {
-            while (pos < source.size() && !newline(at()) && at() != quote)
-            {
-                if (at() == '\\')
-                {
-                    ++pos;
-                    if (newline(at()))
-                    {
-                        consume_newline();
-                        continue;
-                    }
-                    if (pos == source.size())
-                    {
-                        return Kind::invalid;
-                    }
-                }
-                if (at() == '\0')
-                {
-                    return Kind::invalid;
-                }
-                ++pos;
-            }
-            if (at() != quote)
-            {
-                return Kind::invalid;
-            }
-            ++pos;
+            ++s.pos;
         }
-        if (language == Language::cpp && alpha(at()))
-        {
-            while (word(at()))
-            {
-                ++pos;
-            }
-        }
-        return Kind::literal;
-    }
+    } while (space(peek(s)));
+    return Kind::whitespace;
+}
 
-    Kind next()
+Kind scan_block_comment(LexState& s)
+{
+    s.pos += 2;
+    while (s.pos < s.source.size() && !starts(s, "*/"))
     {
-        if (pos == 0 && starts("\xef\xbb\xbf"))
+        if (newline(peek(s)))
         {
-            pos += 3;
-            return Kind::bom;
+            s.at_line_start = true;
         }
-        if (space(at()))
-        {
-            do
-            {
-                if (newline(at()))
-                {
-                    consume_newline();
-                    at_line_start = true;
-                }
-                else
-                {
-                    ++pos;
-                }
-            } while (space(at()));
-            return Kind::whitespace;
-        }
-        if (at() == '\\' && newline(at(1)))
-        {
-            ++pos;
-            consume_newline();
-            return Kind::splice;
-        }
-        if (starts("//"))
-        {
-            logical_line();
-            return Kind::line_comment;
-        }
-        if (starts("/*"))
-        {
-            pos += 2;
-            while (pos < source.size() && !starts("*/"))
-            {
-                if (newline(at()))
-                {
-                    at_line_start = true;
-                }
-                ++pos;
-            }
-            if (!starts("*/"))
-            {
-                return Kind::invalid;
-            }
-            pos += 2;
-            return Kind::block_comment;
-        }
-        if (at_line_start && (at() == '#' || (starts("%:") && !starts("%:%:"))))
-        {
-            logical_line(true);
-            at_line_start = false;
-            return malformed_directive ? Kind::invalid : Kind::directive;
-        }
-        at_line_start = false;
-        constexpr std::array raw = {"u8R\"", "uR\"", "UR\"", "LR\"", "R\""};
-        if (language == Language::cpp)
-        {
-            for (const std::string_view prefix : raw)
-            {
-                if (starts(prefix))
-                {
-                    return literal(prefix);
-                }
-            }
-        }
-        constexpr std::array quoted = {"u8\"", "u\"", "U\"", "L\"", "\"", "u8'", "u'", "U'", "L'", "'"};
-        for (const std::string_view prefix : quoted)
-        {
-            if (starts(prefix))
-            {
-                return literal(prefix);
-            }
-        }
-        if (alpha(at()))
-        {
-            do
-            {
-                ++pos;
-            } while (word(at()));
-            return Kind::identifier;
-        }
-        if (digit(at()) || (at() == '.' && digit(at(1))))
-        {
-            const auto begin = pos++;
-            while (true)
-            {
-                if (word(at()) || at() == '.' || (language == Language::cpp && at() == '\'' && word(at(1))))
-                {
-                    ++pos;
-                }
-                else if ((at() == '+' || at() == '-') && pos > begin && std::string_view("eEpP").find(source[pos - 1])
-                    != source.npos)
-                {
-                    ++pos;
-                }
-                else
-                {
-                    break;
-                }
-            }
-            return Kind::number;
-        }
-        constexpr std::array punctuation = {
-            "%:%:",
-            ">>=",
-            "<<=",
-            "<=>",
-            "...",
-            "->*",
-            "##",
-            "::",
-            ".*",
-            "->",
-            "++",
-            "--",
-            "<<",
-            ">>",
-            "<=",
-            ">=",
-            "==",
-            "!=",
-            "&&",
-            "||",
-            "*=",
-            "/=",
-            "%=",
-            "+=",
-            "-=",
-            "&=",
-            "^=",
-            "|=",
-            "<:",
-            ":>",
-            "<%",
-            "%>",
-            "%:"
-        };
-        for (const std::string_view candidate : punctuation)
-        {
-            if (language == Language::c && (candidate == "<=>" || candidate == "->*" || candidate == "::" || candidate
-                == ".*"))
-            {
-                continue;
-            }
-            if (language == Language::cpp && candidate == "<:" && starts("<::") && at(3) != ':' && at(3) != '>')
-            {
-                continue;
-            }
-            if (starts(candidate))
-            {
-                pos += candidate.size();
-                return Kind::punctuation;
-            }
-        }
-        const auto c = at();
-        ++pos;
-        return std::string_view("[](){}.,;:?~!+-*/%&|^<>=#").find(c) != source.npos ? Kind::punctuation : Kind::invalid;
+        ++s.pos;
     }
-};
+    if (!starts(s, "*/"))
+    {
+        return Kind::invalid;
+    }
+    s.pos += 2;
+    return Kind::block_comment;
+}
+
+std::optional<Kind> scan_prefixed_literal(LexState& s)
+{
+    if (s.language == Language::cpp)
+    {
+        for (const std::string_view prefix : cpp_raw_prefixes)
+        {
+            if (starts(s, prefix))
+            {
+                return scan_literal(s, prefix);
+            }
+        }
+    }
+    for (const std::string_view prefix : quoted_prefixes)
+    {
+        if (starts(s, prefix))
+        {
+            return scan_literal(s, prefix);
+        }
+    }
+    return {};
+}
+
+bool is_number_continuation(const LexState& s, std::size_t begin)
+{
+    const auto c = peek(s);
+    if (word(c) || c == '.' || (s.language == Language::cpp && c == '\'' && word(peek(s, 1))))
+    {
+        return true;
+    }
+    return (c == '+' || c == '-') && s.pos > begin && std::string_view("eEpP").find(s.source[s.pos - 1])
+        != s.source.npos;
+}
+
+Kind scan_number(LexState& s)
+{
+    const auto begin = s.pos++;
+    while (is_number_continuation(s, begin))
+    {
+        ++s.pos;
+    }
+    return Kind::number;
+}
+
+bool skip_punctuation_candidate(const LexState& s, std::string_view candidate)
+{
+    if (s.language == Language::c && (candidate == "<=>" || candidate == "->*" || candidate == "::" || candidate
+        == ".*"))
+    {
+        return true;
+    }
+    return s.language == Language::cpp && candidate == "<:" && starts(s, "<::") && peek(s, 3) != ':' && peek(s, 3)
+        != '>';
+}
+
+Kind scan_punctuation(LexState& s)
+{
+    for (const std::string_view candidate : multi_punctuation)
+    {
+        if (!skip_punctuation_candidate(s, candidate) && starts(s, candidate))
+        {
+            s.pos += candidate.size();
+            return Kind::punctuation;
+        }
+    }
+    const auto c = peek(s);
+    ++s.pos;
+    return std::string_view("[](){}.,;:?~!+-*/%&|^<>=#").find(c) != s.source.npos ? Kind::punctuation : Kind::invalid;
+}
+
+std::optional<Kind> scan_directive_or_comment(LexState& s)
+{
+    if (starts(s, "//"))
+    {
+        scan_logical_line(s);
+        return Kind::line_comment;
+    }
+    if (starts(s, "/*"))
+    {
+        return scan_block_comment(s);
+    }
+    if (s.at_line_start && (peek(s) == '#' || (starts(s, "%:") && !starts(s, "%:%:"))))
+    {
+        scan_logical_line(s, true);
+        s.at_line_start = false;
+        return s.malformed_directive ? Kind::invalid : Kind::directive;
+    }
+    return std::nullopt;
+}
+
+std::optional<Kind> scan_leading_or_trivia(LexState& s)
+{
+    if (s.pos == 0 && starts(s, "\xef\xbb\xbf"))
+    {
+        s.pos += 3;
+        return Kind::bom;
+    }
+    if (space(peek(s)))
+    {
+        return scan_whitespace(s);
+    }
+    if (peek(s) == '\\' && newline(peek(s, 1)))
+    {
+        ++s.pos;
+        consume_newline(s);
+        return Kind::splice;
+    }
+    return scan_directive_or_comment(s);
+}
+
+Kind next_token(LexState& s)
+{
+    if (const auto trivia = scan_leading_or_trivia(s))
+    {
+        return *trivia;
+    }
+    s.at_line_start = false;
+    if (const auto lit = scan_prefixed_literal(s))
+    {
+        return *lit;
+    }
+    if (alpha(peek(s)))
+    {
+        do
+        {
+            ++s.pos;
+        } while (word(peek(s)));
+        return Kind::identifier;
+    }
+    if (digit(peek(s)) || (peek(s) == '.' && digit(peek(s, 1))))
+    {
+        return scan_number(s);
+    }
+    return scan_punctuation(s);
+}
 }
 std::vector<Token> lex(std::string_view source, Language language)
 {
-    Scanner scanner{source, language};
+    LexState scanner{source, language};
     std::vector<Token> tokens;
     while (scanner.pos < source.size())
     {
         const auto begin = scanner.pos;
-        const auto kind = scanner.next();
+        const auto kind = next_token(scanner);
         tokens.push_back({kind, begin, scanner.pos});
     }
     return tokens;

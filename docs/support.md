@@ -1,7 +1,7 @@
 # Style and syntax support
 
-The checked-in [.cstyle](../.cstyle) uses the Allman defaults. Generate all
-current settings with `cstyle --generate-config`. Sections and keys are case-sensitive.
+The checked-in [.cstyle](../.cstyle) uses the JSF preset. Generate built-in
+defaults with `cstyle --generate-config`. Sections and keys are case-sensitive.
 Blank lines and whole-line comments beginning with `#` or `;` are accepted.
 Duplicate sections, duplicate keys, unknown settings, and invalid values stop
 the command before writes.
@@ -54,9 +54,11 @@ their conservative layout.
 | `[spacing]` | `after_cast`, `after_unary_operators`, `after_template_keyword`, `before_template_brackets`, `before_inheritance_colon` | Fine-grained spacing for casts `(int) x`, prefix unary operators (`! x`), `template<...>` / `Box <int>`, and base-class `:` headers. |
 | `[braces]` | `else`, `catch` | Choose `own_line` or `attach` after a closing brace. |
 | `[braces]` | `compact_empty_functions`, `compact_empty_lambdas`, `compact_single_statement_functions`, `compact_single_statement_lambdas` | Compact eligible bodies independently while respecting the brace style and soft width. |
+| `[braces]` | `insert_control_braces` | Insert `{ ... }` around eligible unbraced `if`, `else`, `for`, `while`, `do`, and `switch` bodies. Defaults to `true` for JSF and `false` otherwise. Preserves `else if` chains, `cstyle:off` regions, and directive boundaries. |
 | `[alignment]` | `assignments`, `declarations`, `trailing_comments` | Align recognized adjacent lines at the same scope and indentation. Blank lines and directives end a group. |
 | `[preprocessor]` | `indent`, `indent_size` | Control directive indentation (`preserve`, `none`, `after_hash`, `before_hash`, `code`) and per-level spacing (`indent_size`). |
 | `[comments]` | `reflow`, `join_paragraphs` | Reflow standalone `//` and `/* ... */` prose comments to `max_line_length` while protecting `cstyle:off`, lists, tags, rules, URLs, and trailing code comments. |
+| `[includes]` | `sort`, `group_angled` | Sort contiguous `#include` blocks (`preserve` or `blocks`) while stopping at blank lines, `#if`/`#define`, standalone comments, and `cstyle:off`; `group_angled` places `"..."` before `<...>`. |
 
 An optional `[general] based_on` selects any built-in style (`allman`, `kr`,
 `compact`, `stroustrup`, `gnu`, `linux`, `google`, `llvm`, `microsoft`,
@@ -90,13 +92,60 @@ first  = 1;
 longer = 20;
 ```
 
+## Exclusions (`.cstyleignore`)
+
+`.cstyleignore` files exclude paths independently of `.cstyle` configuration lookup.
+Exclusions apply across recursive directory traversal, explicit file paths, and
+`--stdin --stdin-filename PATH` (which returns stdin bytes unchanged with exit `0`);
+pass `--no-ignore` to disable `.cstyleignore` filtering.
+
+- **Syntax**: UTF-8 lines split on `\n` (trailing `\r` ignored). Blank lines and lines
+  beginning with `#` are ignored. Leading `/` anchors to the directory containing that
+  `.cstyleignore` (any other unescaped `/` before a trailing `/` also anchors the pattern).
+  Trailing `/` matches directories and their descendants; `!` negates earlier rules
+  to re-include matching paths; `*` matches non-`/` characters, `?` matches one
+  non-`/` character, and standalone `**` matches zero or more path segments.
+- **Escaping & case sensitivity**: Prefix `#`, `!`, `*`, `?`, or trailing spaces with `\`
+  to match literally. Path matching is case-insensitive on Windows and case-sensitive
+  on POSIX. Rules are evaluated in order from ancestor `.cstyleignore` files down to
+  nested ones, stopping at the repository `.git` root or the invocation directory
+  outside Git. Only tested pattern features above are claimed; full Git ignore parity
+  is not claimed. When negation rules exist, ignored directories are not pruned so
+  re-included descendants are still visited.
+
+## Automation diagnostics and reporting
+
+- `--jobs N` sets the worker thread count (`N >= 1`, defaulting to `1`, single-worker for `--stdin` or single-file runs) using a bounded work window and deterministic input-order emission so stdout, stderr, JSON output, and exit codes match `--jobs 1`.
+- `--verbose` logs discovery counts, ignored paths, active language, resolved config
+  source, and per-file outcomes on stderr.
+- `--stats` prints disjoint counts (`discovered`, `ignored`, `processed`, `clean`,
+  `changed`, `refused`, `failed`, and elapsed time in ms) where
+  `processed = clean + changed + refused + failed` and
+  `discovered = processed + ignored`.
+- `--report=json` emits one versioned (`schema_version = 1`) JSON document to stdout
+  in `--check` mode (excluding source bytes; see
+  [report-example.json](report-example.json)), preserving exit codes (`0`, `1`, `2`, `3`).
+- `--explain` traces the winning formatting rule, setting key, and 1-based source location
+  for actual changes across list wrapping, brace placement, spacing, declarations,
+  indentation, alignment, include sorting, and comment reflow (or marks edits
+  `untraced` if uncategorized), leaving the normal path free of tracing overhead.
+
 ## Source safety
 
 Output validation re-lexes the candidate and compares significant token kinds,
 spellings, and order, including comments and directives. When range formatting
 (`--lines` or `--offset`/`--length`) is used, CStyle analyzes the full file for
 context, preserves bytes outside the requested lines verbatim, and validates
-both formatted and preserved spans. When
+both formatted and preserved spans. Line ranges use 1-based inclusive line numbers;
+byte ranges use 0-based UTF-8 byte offsets from start of input (expanding to the
+overlapping lines), and editors translating UTF-16 positions should pass `--lines`
+ranges with trailing column-0 end lines excluded. Source and formatted output
+are emitted on stdout in UTF-8 (normalizing formatted gaps to LF while preserving
+literal interiors, line-comment terminators, `cstyle:off` spans, and out-of-range
+CRLF/LF endings), while all diagnostics go to stderr; editor integrations must
+discard stdout whenever the exit code is non-zero. When `[includes] sort = blocks` is enabled,
+validation ensures every contiguous `#include` block keeps the exact multiset of
+`#include` directives. When
 `[preprocessor] indent` is enabled, validation ensures directive structure
 and normalized directive text are preserved. When `[comments] reflow = true`,
 validation requires exact 1:1 non-comment/frozen token parity and exact

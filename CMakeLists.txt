@@ -27,7 +27,7 @@ if(CSTYLE_ENABLE_SANITIZERS)
     endif()
 endif()
 
-add_library(cstyle_core src/core/Lexer.cpp src/core/Formatter.cpp src/core/Layout.cpp src/core/CommentReflow.cpp)
+add_library(cstyle_core src/core/Lexer.cpp src/core/Formatter.cpp src/core/LayoutModel.cpp src/core/LayoutEmit.cpp src/core/LayoutSpacing.cpp src/core/LayoutPolicy.cpp src/core/PreprocessorScope.cpp src/core/MacroAnalysis.cpp src/core/TypeRoleAnalysis.cpp src/core/TemplateAngles.cpp src/core/LayoutAnnotate.cpp src/core/BraceScope.cpp src/core/LayoutClassify.cpp src/core/LayoutRegions.cpp src/core/BraceInsertion.cpp src/core/StatementEnd.cpp src/core/PostLayout.cpp src/core/OutputValidation.cpp src/core/LayoutExplain.cpp src/core/LayoutRender.cpp src/core/BoundaryModel.cpp src/core/Layout.cpp src/core/CommentReflow.cpp src/core/CommentText.cpp)
 add_library(CStyle::cstyle_core ALIAS cstyle_core)
 target_include_directories(cstyle_core PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -36,7 +36,7 @@ target_compile_features(cstyle_core PUBLIC cxx_std_20)
 set_target_properties(cstyle_core PROPERTIES CXX_EXTENSIONS OFF)
 
 find_package(Threads REQUIRED)
-add_executable(cstyle src/cli/Main.cpp src/cli/Files.cpp src/cli/Git.cpp src/config/Config.cpp)
+add_executable(cstyle src/cli/Main.cpp src/cli/InputRunner.cpp src/cli/Discovery.cpp src/cli/Files.cpp src/cli/Diff.cpp src/cli/Git.cpp src/cli/GitProcess.cpp src/cli/Ignore.cpp src/cli/IgnoreMatch.cpp src/cli/Options.cpp src/cli/Report.cpp src/config/Config.cpp src/config/Presets.cpp)
 add_executable(CStyle::cstyle ALIAS cstyle)
 target_compile_definitions(cstyle PRIVATE CSTYLE_VERSION="${PROJECT_VERSION}")
 target_link_libraries(cstyle PRIVATE cstyle_core Threads::Threads)

@@ -93,19 +93,6 @@ constexpr std::array preprocessor_indent_names = {"preserve"sv, "none"sv, "after
 constexpr std::array pointer_align_names = {"type"sv, "name"sv, "middle"sv};
 constexpr std::array colon_placement_names = {"after"sv, "before"sv};
 constexpr std::array include_sort_names = {"preserve"sv, "blocks"sv};
-constexpr std::array style_names = {
-    "allman"sv,
-    "kr"sv,
-    "compact"sv,
-    "stroustrup"sv,
-    "gnu"sv,
-    "linux"sv,
-    "google"sv,
-    "llvm"sv,
-    "microsoft"sv,
-    "webkit"sv,
-    "jsf"sv
-};
 std::string_view trim(std::string_view value)
 {
     const auto first = value.find_first_not_of(" \t\r");
@@ -129,38 +116,25 @@ bool set_enum(std::string_view value, const std::array<std::string_view, N>& nam
     }
     return false;
 }
-
-bool set(const Entry& entry, std::string_view value, Settings& target)
+template <class ... Ts>
+struct Overloaded : Ts ...
 {
-    if (const auto flag = std::get_if<bool Settings::*>(& entry.field))
+    using Ts::operator() ...;
+};
+template <class ... Ts>
+Overloaded(Ts ...)->Overloaded<Ts ...>;
+bool set_bool(const Entry& entry, std::string_view value, bool Settings::* flag, Settings& target)
+{
+    if (value != entry.yes && value != entry.no)
     {
-        if (value != entry.yes && value != entry.no)
-        {
-            return false;
-        }
-        target.**flag = value == entry.yes;
-        return true;
+        return false;
     }
-    if (const auto wrap = std::get_if<Wrap Settings::*>(&entry.field))
-    {
-        return set_enum(value, wrap_names, target.**wrap);
-    }
-    if (const auto pp = std::get_if<PreprocessorIndent Settings::*>(&entry.field))
-    {
-        return set_enum(value, preprocessor_indent_names, target.**pp);
-    }
-    if (const auto pa = std::get_if<PointerAlign Settings::*>(&entry.field))
-    {
-        return set_enum(value, pointer_align_names, target.**pa);
-    }
-    if (const auto cp = std::get_if<ColonPlacement Settings::*>(&entry.field))
-    {
-        return set_enum(value, colon_placement_names, target.**cp);
-    }
-    if (const auto inc = std::get_if<IncludeSort Settings::*>(&entry.field))
-    {
-        return set_enum(value, include_sort_names, target.**inc);
-    }
+    target.*flag = value == entry.yes;
+    return true;
+}
+
+bool set_unsigned(const Entry& entry, std::string_view value, unsigned Settings::* field, Settings& target)
+{
     unsigned number = 0;
     const auto end = value.data() + value.size();
     const auto parsed = std::from_chars(value.data(), end, number);
@@ -168,23 +142,161 @@ bool set(const Entry& entry, std::string_view value, Settings& target)
     {
         return false;
     }
-    target.*std::get<unsigned Settings::*>(entry.field) = number;
+    target.*field = number;
     return true;
 }
-}
-bool parse(std::string_view source, Settings& settings, std::string& error)
+
+bool set(const Entry& entry, std::string_view value, Settings& target)
 {
+    return std::visit(Overloaded{[&](bool Settings::* f)
+    {
+        return set_bool(entry, value, f, target);
+    }, [&](Wrap Settings::* f)
+    {
+        return set_enum(value, wrap_names, target.*f);
+    }, [&](PreprocessorIndent Settings::* f)
+    {
+        return set_enum(value, preprocessor_indent_names, target.*f);
+    }, [&](PointerAlign Settings::* f)
+    {
+        return set_enum(value, pointer_align_names, target.*f);
+    }, [&](ColonPlacement Settings::* f)
+    {
+        return set_enum(value, colon_placement_names, target.*f);
+    }, [&](IncludeSort Settings::* f)
+    {
+        return set_enum(value, include_sort_names, target.*f);
+    }, [&](unsigned Settings::* f)
+    {
+        return set_unsigned(entry, value, f, target);
+    },}, entry.field);
+}
+
+bool parse_section_line(
+    std::string_view text,
+    std::string_view& section,
+    std::set<std::string_view>& sections,
+    std::string& message
+)
+{
+    section = trim(text.substr(1, text.size() - 2));
+    bool known = false;
+    for (const auto& entry : schema)
+    {
+        known |= entry.section == section;
+    }
+    if (!known)
+    {
+        message = "unknown section";
+        return false;
+    }
+    if (!sections.insert(section).second)
+    {
+        message = "duplicate section";
+        return false;
+    }
+    return true;
+}
+
+const Entry* find_entry(std::string_view section, std::string_view key)
+{
+    for (const auto& entry : schema)
+    {
+        if (entry.section == section && entry.key == key)
+        {
+            return &entry;
+        }
+    }
+    return nullptr;
+}
+struct ParseState
+{
+    std::optional<Settings> base;
     struct Assignment
     {
         const Entry* entry;
         std::string_view value;
         std::size_t line;
     };
-    std::optional<Settings> base;
     std::vector<Assignment> assignments;
     std::string_view section;
     std::set<std::string_view> sections;
     std::set<const Entry*> seen;
+};
+bool record_entry_assignment(
+    std::string_view key,
+    std::string_view value,
+    std::size_t line,
+    ParseState& state,
+    std::string& error
+)
+{
+    const auto fail = [&](std::string_view message)
+    {
+        error = std::to_string(line) + ": " + std::string(message);
+        return false;
+    };
+    if (state.section == "general" && key == "based_on")
+    {
+        if (state.base)
+        {
+            return fail("duplicate setting");
+        }
+        state.base = preset(value);
+        return state.base ? true : fail("unknown base style");
+    }
+    const Entry* match = find_entry(state.section, key);
+    if (!match)
+    {
+        return fail("unknown setting");
+    }
+    if (!state.seen.insert(match).second)
+    {
+        return fail("duplicate setting");
+    }
+    state.assignments.push_back({match, value, line});
+    return true;
+}
+
+bool record_assignment_line(std::string_view text, std::size_t line, ParseState& state, std::string& error)
+{
+    if (text.starts_with('[') && text.ends_with(']'))
+    {
+        std::string sec_err;
+        if (!parse_section_line(text, state.section, state.sections, sec_err))
+        {
+            error = std::to_string(line) + ": " + sec_err;
+            return false;
+        }
+        return true;
+    }
+    const auto equal = text.find('=');
+    if (equal == text.npos)
+    {
+        error = std::to_string(line) + ": expected a setting assignment";
+        return false;
+    }
+    return record_entry_assignment(trim(text.substr(0, equal)), trim(text.substr(equal + 1)), line, state, error);
+}
+
+bool apply_parse_assignments(const ParseState& state, Settings& settings, std::string& error)
+{
+    auto parsed = state.base.value_or(Settings{});
+    for (const auto& assignment : state.assignments)
+    {
+        if (assignment.value.empty() || !set(*assignment.entry, assignment.value, parsed))
+        {
+            error = std::to_string(assignment.line) + ": invalid setting value";
+            return false;
+        }
+    }
+    settings = parsed;
+    return true;
+}
+}
+bool parse(std::string_view source, Settings& settings, std::string& error)
+{
+    ParseState state;
     std::size_t line = 0;
     if (source.starts_with("\xef\xbb\xbf"))
     {
@@ -200,210 +312,38 @@ bool parse(std::string_view source, Settings& settings, std::string& error)
         {
             continue;
         }
-        const auto fail = [&](std::string_view message)
+        if (!record_assignment_line(text, line, state, error))
         {
-            error = std::to_string(line) + ": " + std::string(message);
-            return false;
-        };
-        if (text.starts_with('[') && text.ends_with(']'))
-        {
-            section = trim(text.substr(1, text.size() - 2));
-            bool known = false;
-            for (const auto& entry : schema)
-            {
-                known |= entry.section == section;
-            }
-            if (!known)
-            {
-                return fail("unknown section");
-            }
-            if (!sections.insert(section).second)
-            {
-                return fail("duplicate section");
-            }
-            continue;
-        }
-        const auto equal = text.find('=');
-        if (equal == text.npos)
-        {
-            return fail("expected a setting assignment");
-        }
-        const auto key = trim(text.substr(0, equal));
-        const auto value = trim(text.substr(equal + 1));
-        if (section == "general" && key == "based_on")
-        {
-            if (base)
-            {
-                return fail("duplicate setting");
-            }
-            base = preset(value);
-            if (!base)
-            {
-                return fail("unknown base style");
-            }
-            continue;
-        }
-        const Entry* match = nullptr;
-        for (const auto& entry : schema)
-        {
-            if (entry.section == section && entry.key == key)
-            {
-                match = &entry;
-            }
-        }
-        if (!match)
-        {
-            return fail("unknown setting");
-        }
-        if (!seen.insert(match).second)
-        {
-            return fail("duplicate setting");
-        }
-        assignments.push_back({match, value, line});
-    }
-    auto parsed = base.value_or(Settings{});
-    for (const auto& assignment : assignments)
-    {
-        if (assignment.value.empty() || !set(*assignment.entry, assignment.value, parsed))
-        {
-            error = std::to_string(assignment.line) + ": invalid setting value";
             return false;
         }
     }
-    settings = parsed;
-    return true;
+    return apply_parse_assignments(state, settings, error);
 }
 
-std::span<const std::string_view> styles()
+void append_setting_value(std::string& result, const Entry& entry, const Settings& settings)
 {
-    return style_names;
-}
-
-std::optional<Settings> preset(std::string_view name)
-{
-    struct Preset
+    std::visit(Overloaded{[&](bool Settings::* f)
     {
-        std::string_view name;
-        Settings(*build)();
-    };
-    static constexpr std::array presets = {Preset{"allman", []
+        result += settings.*f ? entry.yes : entry.no;
+    }, [&](Wrap Settings::* f)
     {
-        return Settings{};
-    }}, Preset{"kr", []
+        result += wrap_names[static_cast<std::size_t>(settings.*f)];
+    }, [&](PreprocessorIndent Settings::* f)
     {
-        Settings s;
-        s.max_line_length = 100;
-        s.break_controls = false;
-        s.pointer_alignment = PointerAlign::name;
-        return s;
-    }}, Preset{"compact", []
+        result += preprocessor_indent_names[static_cast<std::size_t>(settings.*f)];
+    }, [&](PointerAlign Settings::* f)
     {
-        Settings s;
-        s.indent_size = 2;
-        s.continuation = 2;
-        s.max_line_length = 100;
-        s.break_functions = false;
-        s.break_namespaces = false;
-        s.break_types = false;
-        s.break_controls = false;
-        return s;
-    }}, Preset{"stroustrup", []
+        result += pointer_align_names[static_cast<std::size_t>(settings.*f)];
+    }, [&](ColonPlacement Settings::* f)
     {
-        Settings s;
-        s.max_line_length = 80;
-        s.break_types = false;
-        s.break_namespaces = false;
-        s.break_controls = false;
-        s.indent_cases = false;
-        return s;
-    }}, Preset{"gnu", []
+        result += colon_placement_names[static_cast<std::size_t>(settings.*f)];
+    }, [&](IncludeSort Settings::* f)
     {
-        Settings s;
-        s.indent_size = 2;
-        s.continuation = 2;
-        s.max_line_length = 79;
-        s.indent_cases = false;
-        s.space_before_function = true;
-        s.pointer_alignment = PointerAlign::name;
-        s.reference_alignment = PointerAlign::name;
-        return s;
-    }}, Preset{"linux", []
+        result += include_sort_names[static_cast<std::size_t>(settings.*f)];
+    }, [&](unsigned Settings::* f)
     {
-        Settings s;
-        s.indent_size = 8;
-        s.use_tabs = true;
-        s.continuation = 8;
-        s.max_line_length = 80;
-        s.break_types = false;
-        s.break_namespaces = false;
-        s.break_controls = false;
-        s.else_own_line = false;
-        s.catch_own_line = false;
-        s.indent_cases = false;
-        s.pointer_alignment = PointerAlign::name;
-        s.reference_alignment = PointerAlign::name;
-        return s;
-    }}, Preset{"google", []
-    {
-        Settings s;
-        s.indent_size = 2;
-        s.continuation = 4;
-        s.max_line_length = 80;
-        s.break_functions = false;
-        s.break_types = false;
-        s.break_namespaces = false;
-        s.break_controls = false;
-        s.else_own_line = false;
-        s.catch_own_line = false;
-        s.compact_empty_functions = true;
-        s.compact_empty_lambdas = true;
-        return s;
-    }}, Preset{"llvm", []
-    {
-        Settings s;
-        s.indent_size = 2;
-        s.continuation = 2;
-        s.max_line_length = 80;
-        s.break_functions = false;
-        s.break_types = false;
-        s.break_namespaces = false;
-        s.break_controls = false;
-        s.else_own_line = false;
-        s.catch_own_line = false;
-        s.indent_cases = false;
-        s.pointer_alignment = PointerAlign::name;
-        s.reference_alignment = PointerAlign::name;
-        return s;
-    }}, Preset{"microsoft", []
-    {
-        Settings s;
-        s.indent_cases = false;
-        return s;
-    }}, Preset{"webkit", []
-    {
-        Settings s;
-        s.break_types = false;
-        s.break_namespaces = false;
-        s.break_controls = false;
-        s.else_own_line = false;
-        s.catch_own_line = false;
-        s.indent_cases = false;
-        return s;
-    }}, Preset{"jsf", []
-    {
-        Settings s;
-        s.break_lambdas = true;
-        s.insert_control_braces = true;
-        return s;
-    }}};
-    for (const auto& entry : presets)
-    {
-        if (entry.name == name)
-        {
-            return entry.build();
-        }
-    }
-    return {};
+        result += std::to_string(settings.*f);
+    },}, entry.field);
 }
 
 std::string generate(const Settings& settings)
@@ -425,34 +365,7 @@ std::string generate(const Settings& settings)
         }
         result += entry.key;
         result += " = ";
-        if (const auto flag = std::get_if<bool Settings::*>(& entry.field))
-        {
-            result += settings.**flag ? entry.yes : entry.no;
-        }
-        else if (const auto wrap = std::get_if<Wrap Settings::*>(&entry.field))
-        {
-            result += wrap_names[static_cast<std::size_t>(settings.**wrap)];
-        }
-        else if (const auto pp = std::get_if<PreprocessorIndent Settings::*>(&entry.field))
-        {
-            result += preprocessor_indent_names[static_cast<std::size_t>(settings.**pp)];
-        }
-        else if (const auto pa = std::get_if<PointerAlign Settings::*>(&entry.field))
-        {
-            result += pointer_align_names[static_cast<std::size_t>(settings.**pa)];
-        }
-        else if (const auto cp = std::get_if<ColonPlacement Settings::*>(&entry.field))
-        {
-            result += colon_placement_names[static_cast<std::size_t>(settings.**cp)];
-        }
-        else if (const auto inc = std::get_if<IncludeSort Settings::*>(&entry.field))
-        {
-            result += include_sort_names[static_cast<std::size_t>(settings.**inc)];
-        }
-        else
-        {
-            result += std::to_string(settings.*std::get<unsigned Settings::*>(entry.field));
-        }
+        append_setting_value(result, entry, settings);
         result += '\n';
     }
     return result;
