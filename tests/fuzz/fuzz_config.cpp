@@ -1,6 +1,6 @@
 #include "FuzzHarness.h"
 
-#include "../src/config/Config.h"
+#include "config/Config.h"
 
 #include <cstdlib>
 #include <iostream>

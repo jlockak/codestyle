@@ -1,7 +1,7 @@
 #include "FuzzHarness.h"
 
-#include "../src/config/Config.h"
-#include "cstyle/Formatter.h"
+#include "config/Config.h"
+#include "core/Formatter.h"
 
 #include <cstdlib>
 #include <iostream>

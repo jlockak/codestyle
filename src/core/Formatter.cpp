@@ -1,4 +1,4 @@
-#include "Lexer.h"
+#include "core/lex/Lexer.h"
 
 namespace cstyle
 {

@@ -1,6 +1,6 @@
-#include "InputRunner.h"
+#include "cli/InputRunner.h"
 
-#include "Files.h"
+#include "cli/discovery/Files.h"
 
 #include <iostream>
 #include <sstream>

@@ -1,6 +1,6 @@
 #include "FuzzHarness.h"
 
-#include "../src/core/Lexer.h"
+#include "core/lex/Lexer.h"
 
 #include <cstdlib>
 #include <iostream>

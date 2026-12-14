@@ -27,16 +27,54 @@ if(CSTYLE_ENABLE_SANITIZERS)
     endif()
 endif()
 
-add_library(cstyle_core src/core/Lexer.cpp src/core/Formatter.cpp src/core/LayoutModel.cpp src/core/LayoutEmit.cpp src/core/LayoutSpacing.cpp src/core/LayoutPolicy.cpp src/core/PreprocessorScope.cpp src/core/MacroAnalysis.cpp src/core/TypeRoleAnalysis.cpp src/core/TemplateAngles.cpp src/core/LayoutAnnotate.cpp src/core/BraceScope.cpp src/core/LayoutClassify.cpp src/core/LayoutRegions.cpp src/core/BraceInsertion.cpp src/core/StatementEnd.cpp src/core/PostLayout.cpp src/core/OutputValidation.cpp src/core/LayoutExplain.cpp src/core/LayoutRender.cpp src/core/BoundaryModel.cpp src/core/Layout.cpp src/core/CommentReflow.cpp src/core/CommentText.cpp)
+add_library(cstyle_core
+    src/core/Formatter.cpp
+    src/core/Layout.cpp
+    src/core/lex/Lexer.cpp
+    src/core/model/LayoutModel.cpp
+    src/core/model/LayoutEmit.cpp
+    src/core/model/LayoutPolicy.cpp
+    src/core/model/LayoutSpacing.cpp
+    src/core/model/LayoutExplain.cpp
+    src/core/syntax/PreprocessorScope.cpp
+    src/core/syntax/MacroAnalysis.cpp
+    src/core/syntax/TypeRoleAnalysis.cpp
+    src/core/syntax/TemplateAngles.cpp
+    src/core/syntax/LayoutAnnotate.cpp
+    src/core/syntax/BraceScope.cpp
+    src/core/syntax/LayoutClassify.cpp
+    src/core/syntax/LayoutRegions.cpp
+    src/core/render/BoundaryModel.cpp
+    src/core/render/LayoutRender.cpp
+    src/core/rewrite/BraceInsertion.cpp
+    src/core/rewrite/StatementEnd.cpp
+    src/core/rewrite/PostLayout.cpp
+    src/core/rewrite/OutputValidation.cpp
+    src/core/rewrite/CommentReflow.cpp
+    src/core/rewrite/CommentText.cpp
+)
 add_library(CStyle::cstyle_core ALIAS cstyle_core)
 target_include_directories(cstyle_core PUBLIC
-    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>)
 target_compile_features(cstyle_core PUBLIC cxx_std_20)
 set_target_properties(cstyle_core PROPERTIES CXX_EXTENSIONS OFF)
 
 find_package(Threads REQUIRED)
-add_executable(cstyle src/cli/Main.cpp src/cli/InputRunner.cpp src/cli/Discovery.cpp src/cli/Files.cpp src/cli/Diff.cpp src/cli/Git.cpp src/cli/GitProcess.cpp src/cli/Ignore.cpp src/cli/IgnoreMatch.cpp src/cli/Options.cpp src/cli/Report.cpp src/config/Config.cpp src/config/Presets.cpp)
+add_executable(cstyle
+    src/cli/Main.cpp
+    src/cli/InputRunner.cpp
+    src/cli/Options.cpp
+    src/cli/Report.cpp
+    src/cli/Diff.cpp
+    src/cli/discovery/Discovery.cpp
+    src/cli/discovery/Files.cpp
+    src/cli/discovery/Ignore.cpp
+    src/cli/discovery/IgnoreMatch.cpp
+    src/cli/discovery/Git.cpp
+    src/cli/discovery/GitProcess.cpp
+    src/config/Config.cpp
+    src/config/Presets.cpp
+)
 add_executable(CStyle::cstyle ALIAS cstyle)
 target_compile_definitions(cstyle PRIVATE CSTYLE_VERSION="${PROJECT_VERSION}")
 target_link_libraries(cstyle PRIVATE cstyle_core Threads::Threads)
@@ -48,7 +86,7 @@ if(MINGW)
 endif()
 
 add_custom_target(check-style
-    COMMAND cstyle --check --strict --config .cstyle --recursive src include tests/LexerTest.cpp
+    COMMAND cstyle --check --strict --config .cstyle --recursive src tests/LexerTest.cpp
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
     DEPENDS cstyle
     VERBATIM)
@@ -60,7 +98,6 @@ install(TARGETS cstyle cstyle_core EXPORT CStyleTargets
     RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
     LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
     ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")
-install(DIRECTORY include/ DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
 install(EXPORT CStyleTargets
     FILE CStyleTargets.cmake
     NAMESPACE CStyle::
@@ -172,7 +209,7 @@ if(CSTYLE_ENABLE_FUZZERS)
         target_link_libraries(fuzz_${_fuzz_name} PRIVATE cstyle_core)
         target_include_directories(fuzz_${_fuzz_name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
         if(_fuzz_name STREQUAL "config" OR _fuzz_name STREQUAL "formatter" OR _fuzz_name STREQUAL "range")
-            target_sources(fuzz_${_fuzz_name} PRIVATE src/config/Config.cpp)
+            target_sources(fuzz_${_fuzz_name} PRIVATE src/config/Config.cpp src/config/Presets.cpp)
         endif()
         if(CSTYLE_HAVE_LIBFUZZER)
             target_compile_definitions(fuzz_${_fuzz_name} PRIVATE CSTYLE_USE_LIBFUZZER=1)

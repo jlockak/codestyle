@@ -1,7 +1,7 @@
-#include "Options.h"
+#include "cli/Options.h"
 
-#include "../config/Config.h"
-#include "Files.h"
+#include "config/Config.h"
+#include "cli/discovery/Files.h"
 
 #include <algorithm>
 #include <array>

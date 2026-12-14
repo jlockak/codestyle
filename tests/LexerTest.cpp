@@ -1,4 +1,4 @@
-#include "../src/core/Lexer.h"
+#include "core/lex/Lexer.h"
 
 #include <initializer_list>
 #include <iostream>

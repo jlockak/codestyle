@@ -1,8 +1,8 @@
 #pragma once
 
-#include "Discovery.h"
-#include "Options.h"
-#include "Report.h"
+#include "cli/discovery/Discovery.h"
+#include "cli/Options.h"
+#include "cli/Report.h"
 
 #include <mutex>
 #include <string>

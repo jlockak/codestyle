@@ -1,12 +1,12 @@
-#include "BraceInsertion.h"
-#include "LayoutAnnotate.h"
-#include "LayoutClassify.h"
-#include "LayoutModel.h"
-#include "LayoutRender.h"
-#include "Lexer.h"
-#include "OutputValidation.h"
-#include "PostLayout.h"
-#include "Text.h"
+#include "core/rewrite/BraceInsertion.h"
+#include "core/syntax/LayoutAnnotate.h"
+#include "core/syntax/LayoutClassify.h"
+#include "core/model/LayoutModel.h"
+#include "core/render/LayoutRender.h"
+#include "core/lex/Lexer.h"
+#include "core/rewrite/OutputValidation.h"
+#include "core/rewrite/PostLayout.h"
+#include "core/lex/Text.h"
 
 #include <algorithm>
 #include <string>

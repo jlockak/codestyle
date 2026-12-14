@@ -1,9 +1,9 @@
-#include "../config/Config.h"
-#include "Discovery.h"
-#include "Files.h"
-#include "InputRunner.h"
-#include "Options.h"
-#include "Report.h"
+#include "config/Config.h"
+#include "cli/discovery/Discovery.h"
+#include "cli/discovery/Files.h"
+#include "cli/InputRunner.h"
+#include "cli/Options.h"
+#include "cli/Report.h"
 
 #include <algorithm>
 #include <chrono>

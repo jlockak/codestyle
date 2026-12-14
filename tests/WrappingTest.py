@@ -216,3 +216,15 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as directory:
 
     direct_initialization = b'Widget w(1,2);'
     converges([direct_initialization], b'Widget w(1, 2);\n', 120, params)
+
+    switch_braces = b'int f(int x){switch(x){case 1:{int v=2;return v;}default:return 0;}}'
+    attached_case = (b'int f(int x) {\n    switch (x) {\n        case 1: {\n'
+                     b'                int v = 2;\n                return v;\n            }\n'
+                     b'        default:\n            return 0;\n    }\n}\n')
+    converges([switch_braces], attached_case, 120,
+              '[braces]\nfunctions = attach\ncontrol_blocks = attach\n')
+    broken_case = (b'int f(int x)\n{\n    switch (x)\n    {\n        case 1:\n            {\n'
+                   b'                int v = 2;\n                return v;\n            }\n'
+                   b'        default:\n            return 0;\n    }\n}\n')
+    converges([switch_braces], broken_case, 120,
+              '[braces]\nfunctions = break\ncontrol_blocks = break\n')
